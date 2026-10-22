@@ -1,0 +1,33 @@
+# Game rules and facts
+
+Source: the user (told in chat, 2026-10-22) unless marked. Everything here is UNVERIFIED against the game's real data until discovery is done. The game has not been updated since early 2025 and a revamp is coming.
+
+## Modes
+Story, Legend Stages, Raids, Infinity Mansion, Challenges (Daily and Half-Hourly, rotating rewards and modifiers), Dungeon, Portals, Cursed Womb. Limited modes (Fool's Hunt) are ignored.
+
+## Flow
+- Lobby is a separate place from the match. No seamless replay: Replay and Next both teleport.
+- Hotbar: 6 slots. One unit per slot, no duplicate units; one unit is placed several times from its slot (placement cap, up to 6 for Erwin). Erwin costs 800 yen.
+- UI facts from a screenshot: upgrade hotkey is R; the target button cycles targeting (shows "First"); farm units (e.g. Bulby, tags GRND/FARM) can be UNSELLABLE; the hotbar shows the placement cost per slot; an eye icon toggles the range preview; top HUD shows money, wave and base HP.
+
+## Dungeon
+20 depths, boss at the end, chests at set depths, 5 hearts. Each depth offers three room choices (Hoard, Shop, Chest, ...) with a preview strip of upcoming rooms; shrines with curses exist. Full room list and what costs a heart: UNVERIFIED, need a walkthrough.
+
+## Buff units (all in-range, 30s buff, 60s cooldown)
+| Unit | Type | Base buff | Notes |
+|---|---|---|---|
+| Erwin ("Commander" in macros) | Physical | 25% | chain 25, 56, 95, 100 (cap) |
+| Wendy / Wind Dragon | Magic | 30% | same mechanic as Erwin; 30, 69, 100 |
+| Elfy / Sylphy | Magic | 50% | buffed by another Elfy: 100 |
+
+Rules:
+- A unit's buff is locked for its full 30s: the first buff on a unit stays until it expires, no refresh, no overwrite, no stacking. A buff cast on a unit with 0.5s left does not refresh it.
+- A caster's strength comes from the buff he holds when he casts (most recent buff = the only one). When his buff expires his tier is gone and he casts at base again.
+- Strength formula (matches the user's numbers): `min(1, (1 + base)^(tier + 1) - 1)`.
+- Physical and magic buffs are isolated: magic buffers only buff magic units, physical only physical.
+- The caster does not buff himself (assumed; UNVERIFIED).
+- +SPA% curse on a unit lengthens the ability cooldown (user "believes"; UNVERIFIED).
+- Typical setup: 4 buffers of one type (placement cap is 6).
+
+## Data to read in discovery (not yet known)
+Remote names and args (place, upgrade, sell, target, ability, vote skip, start, joiners), where wave / timer / money live, unit data tables (hundreds of units), inventory structure, buff remaining time and cooldown readout, how a unit's range is exposed.

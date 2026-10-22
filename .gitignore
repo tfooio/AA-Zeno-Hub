@@ -1,0 +1,6 @@
+*.local.*
+secrets*
+webhook*.txt
+Config/
+Logs/
+__pycache__/
