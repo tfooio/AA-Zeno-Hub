@@ -15,12 +15,15 @@ local Window = Library:CreateWindow({
     AutoShow = true,
 })
 
+-- Same tabs and order as Nousigi (docs/roadmap.md); sections are added by the modules that own them.
 local Tabs = {
+    Lobby = Window:AddTab("Lobby", "house"),
+    Joiner = Window:AddTab("Joiner", "door-open"),
+    Game = Window:AddTab("Game", "swords"),
+    AutoPlay = Window:AddTab("Auto Play", "bot"),
     Macro = Window:AddTab("Macro", "play"),
-    Joiners = Window:AddTab("Joiners", "door-open"),
-    Auto = Window:AddTab("Auto", "repeat"),
-    Goals = Window:AddTab("Farm Goals", "target"),
     Webhook = Window:AddTab("Webhook", "webhook"),
+    Misc = Window:AddTab("Misc", "ellipsis"),
     Settings = Window:AddTab("Settings", "settings"),
 }
 

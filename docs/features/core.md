@@ -11,7 +11,7 @@ Skeleton every feature builds on: loader, folders, log, per-account config, even
 - Dev mode: on when `workspace\Zeno Hub\Dev\loader.lua` exists. Run `tools/sync.ps1` after every edit; it mirrors `loader.lua` + `src\` there. Run with `loadstring(readfile("Zeno Hub/Dev/loader.lua"))()`. Hosted mode: `BASE_URL` in loader (not set yet).
 - `src/core.lua`: `Core.paths`, `Core.log(...)` → `Logs\<UserName>_<date>.log`, `Core.config` + `Core.save_config()` → `Config\<UserName>\hub.json` (non-UI state), `Core.on(name, fn)` (returns unsubscribe) / `Core.emit(name, ...)`.
 - `src/game.lua`: `Game.loader()`, `Game.data(name)`, `Game.profile()`, `Game.remote(name)`, `Game.invoke(name, ...)`, `Game.state()` → `{money, wave, wave_time, last_wave, hp, max_hp, level}` (nil/0 where not present).
-- `src/ui.lua`: Obsidian (+ SaveManager in `Config\<UserName>\settings`, autoload). Tabs: Macro, Joiners, Auto, Farm Goals, Webhook, Settings. Settings has a Debug groupbox (mode, level, money, wave, base HP, gems, gold; 1 s refresh) and an Unload button. Toggle key RightControl.
+- `src/ui.lua`: Obsidian (+ SaveManager in `Config\<UserName>\settings`, autoload). Tabs (Nousigi order): Lobby, Joiner, Game, Auto Play, Macro, Webhook, Misc, Settings; each module adds its own groupboxes, titled like Nousigi's sections. Settings has a Debug groupbox (mode, level, money, wave, base HP, gems, gold; 1 s refresh) and an Unload button. Toggle key RightControl.
 - Teleport: the queued string is guarded with `getgenv().ZenoHubBooted`, and each server queues once (`ZenoHubQueued`).
 
 ## Verified facts

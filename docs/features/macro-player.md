@@ -7,7 +7,7 @@ Paused 2026-10-23 (user is studying Nousigi; tab layout may change to match it).
 Play Nousigi-format macros: place / upgrade / sell / target / ability / wave skip, gated by wave time and money, with retries and skip; one macro per map; draggable status overlay. Record the player's own clicks into the same format.
 
 ## Design
-- `src/macro.lua`, loaded after `match`. Options in `Core.config.macro` (hub.json): `play`, `retries` (0 = never skip), `infinite`, `overlay`, `overlay_pos`, `maps[levelId] = macroName`.
+- `src/macro.lua`, loaded after `match`. Options in `Core.config.macro` (hub.json): `play`, `retries` (0 = never skip), `overlay`, `overlay_pos`, `maps[levelId] = macroName`.
 - Macros: `Macro\AnimeAdventures\<name>.json`. Steps sorted by numeric key; `Time` = `"<wave> <s>"`, `Pos` = 12-number CFrame (same as `tostring(CFrame)`).
 - Macro per map: keyed by `LevelData.id` (e.g. `namek_level_1` = mode + map + act). Picked in the Macro tab inside a match; remembered, so the next match on that level plays it without input.
 - Wave clock: seconds since `_wave_num` last changed (if the hub loads mid-wave, from load). A step runs once `wave > w` or `wave == w and elapsed >= s`.
@@ -15,7 +15,8 @@ Play Nousigi-format macros: place / upgrade / sell / target / ability / wave ski
 - Placed unit for upgrade/sell/target/ability: our unit nearest the step's `Pos` in XZ, within 3 studs (model pivot sits ~1.3 above the spawn CFrame).
 - Money: waits until `resource >= cost * player_cost_scale` (spawn `def.cost`, upgrade `def.upgrade[n+1].cost`); waiting does not use retries. A failed call retries every 1 s; after `retries` failures the step is skipped and logged (`macro skip`). Max-level upgrade and `unsellable` sell skip at once.
 - Extensions: `sell_unit`, `set_target` + `Priority`, `use_ability`.
-- Recorder: Create (name → empty `{}` file), pick "Record into", toggle Record. A non-empty file needs a second toggle within 10 s. Hooks `__namecall` InvokeServer for `spawn_unit`, `upgrade_unit_ingame`, `sell_unit_ingame`, `change_priority`, `use_active_attack`, `vote_wave_skip` with `not checkcaller()`, so only the game's own calls (the player's clicks) are recorded, not the hub's. Each action is confirmed (unit appears, upgrade +1, unit leaves `_UNITS`, priority set) before it is written; the file is saved after every step and on stop / `game_finished`. Upgrade/sell Pos reuses the recorded spawn Pos string.
+- Macro tab sections (Nousigi names): Manage (Select Macro, Create Macro = type + Enter, 1 to 26 chars, Delete Selected Macro = double click, Refresh list), Macro (Play Macro, Record Macro), Play Macro Config (Macro Retry Limit, Show status bar), Select Stage Macro (Stage Macro for the current level id, Clear Stage Macro).
+- Recorder: records into Select Macro, toggle Record Macro. A non-empty file needs a second toggle within 10 s. Hooks `__namecall` InvokeServer for `spawn_unit`, `upgrade_unit_ingame`, `sell_unit_ingame`, `change_priority`, `use_active_attack`, `vote_wave_skip` with `not checkcaller()`, so only the game's own calls (the player's clicks) are recorded, not the hub's. Each action is confirmed (unit appears, upgrade +1, unit leaves `_UNITS`, priority set) before it is written; the file is saved after every step and on stop / `game_finished`. Upgrade/sell Pos reuses the recorded spawn Pos string.
 - Stops on `game_finished`, Play off, unload. Overlay: ScreenGui in `gethui()`, Last / Next / Waiting.
 
 ## Verified facts

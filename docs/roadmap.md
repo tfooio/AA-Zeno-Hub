@@ -6,10 +6,10 @@ Statuses: done / in progress / planned / skip. One chat per row of the build ord
 
 ## UI structure (matches Nousigi)
 Sidebar tabs, in order: **Lobby, Joiner, Game, Auto Play, Macro, Webhook, Misc, Settings** (Settings = Information, UI setting, failsafe, config import/export, our Debug group). Inside a tab: sections with a title, then checkboxes, sliders, dropdowns, buttons. Each option has a one-line description.
-The current `src/ui.lua` tabs (Macro, Joiners, Auto, Farm Goals, Webhook, Settings) must be renamed to this layout when the Game / Lobby rows are built.
+Done 2026-10-23: `src/ui.lua` creates these 8 tabs; each module adds its own sections when it is built (no empty placeholder sections).
 
 ## Done so far
-Core + UI shell, Match flow (vote start, skip wave, next/replay/lobby, anti-AFK), Run log, Webhook (game finished + test). Macro player in progress.
+Core + UI shell, UI restructure to Nousigi tabs, Match flow (vote start, skip wave, next/replay/lobby, anti-AFK), Run log, Webhook (game finished + test). Macro player in progress.
 
 ## Build order (one chat each)
 Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own feature note; test live through Potassium; update notes before ending.
@@ -22,7 +22,7 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 | 4 | Webhook | Webhook | done for game finished; other events below |
 | 5 | Macro player + status bar | Macro: Play Macro, retry limit, ignore timing | in progress |
 | 6 | Macro recorder + manager | Macro: Manage, Importer/Exporter, Record, equip units | planned |
-| 7 | UI restructure to Nousigi tabs | all tabs (empty sections) | planned |
+| 7 | UI restructure to Nousigi tabs | all tabs | done (tabs; sections come with each feature) |
 | 8 | Joiners: world, legend, raid, mansion, challenge, daily | Joiner | planned |
 | 9 | Game tab: sell, leave, modifier, performance | Game | planned |
 | 10 | Auto Erwin / Wendy / Elfy + Smart Auto Ability | Game: Abilities | in design |

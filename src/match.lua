@@ -24,18 +24,19 @@ local Match = {}
 -- UI
 local Tabs = Hub.UI and Hub.UI.Tabs
 if Tabs then
-    local box = Tabs.Auto:AddLeftGroupbox("Match flow", "repeat")
     local function set(key) return function(v) cfg[key] = v Core.save_config() end end
-    box:AddToggle("AutoVoteStart", { Text = "Auto vote start", Default = cfg.vote_start, Callback = set("vote_start") })
-    box:AddToggle("AutoWaveSkip", { Text = "Auto wave skip", Default = cfg.wave_skip, Callback = set("wave_skip") })
-    box:AddDivider()
-    box:AddLabel("After match: first available of", true)
-    box:AddToggle("AutoNext", { Text = "Auto next", Default = cfg.next, Callback = set("next") })
-    box:AddToggle("AutoReplay", { Text = "Auto replay", Default = cfg.replay, Callback = set("replay") })
-    box:AddToggle("AutoLobby", { Text = "Auto leave to lobby", Default = cfg.lobby, Callback = set("lobby") })
-    box:AddSlider("AutoFinishDelay", { Text = "Delay (s)", Default = cfg.finish_delay, Min = 0, Max = 30, Rounding = 0, Callback = set("finish_delay") })
-    box:AddDivider()
-    box:AddToggle("AntiAfk", { Text = "Anti-AFK", Default = cfg.anti_afk, Callback = set("anti_afk") })
+    local play = Tabs.Game:AddLeftGroupbox("Gameplay", "gamepad-2")
+    play:AddToggle("AutoVoteStart", { Text = "Auto Vote Start", Default = cfg.vote_start, Callback = set("vote_start") })
+    local skip = Tabs.Game:AddLeftGroupbox("Auto Skip Wave", "fast-forward")
+    skip:AddToggle("AutoWaveSkip", { Text = "Auto Skip Wave", Default = cfg.wave_skip, Callback = set("wave_skip") })
+    local fin = Tabs.Game:AddRightGroupbox("Game Finished", "flag")
+    fin:AddLabel("Tries the first available of Next, Replay, Lobby.", true)
+    fin:AddToggle("AutoNext", { Text = "Auto Next", Default = cfg.next, Callback = set("next") })
+    fin:AddToggle("AutoReplay", { Text = "Auto Replay", Default = cfg.replay, Callback = set("replay") })
+    fin:AddToggle("AutoLobby", { Text = "Auto Return Lobby", Default = cfg.lobby, Callback = set("lobby") })
+    fin:AddSlider("AutoFinishDelay", { Text = "Delay (s)", Default = cfg.finish_delay, Min = 0, Max = 30, Rounding = 0, Callback = set("finish_delay") })
+    local secure = Tabs.Misc:AddLeftGroupbox("Secure", "shield")
+    secure:AddToggle("AntiAfk", { Text = "Anti-AFK", Default = cfg.anti_afk, Callback = set("anti_afk") })
 end
 
 table.insert(Hub.connections, LP.Idled:Connect(function()

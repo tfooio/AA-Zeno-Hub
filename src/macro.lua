@@ -9,7 +9,7 @@ local env = getgenv()
 
 local cfg = Core.config.macro or {}
 Core.config.macro = cfg
-local defaults = { play = false, retries = 10, infinite = false, overlay = true, maps = {} }
+local defaults = { play = false, retries = 10, overlay = true, maps = {} }
 for k, v in defaults do if cfg[k] == nil then cfg[k] = v end end
 
 local Macro = {}
@@ -115,58 +115,70 @@ end
 local levelId = level and level.id
 local options = {}
 if Tabs then
-    local box = Tabs.Macro:AddLeftGroupbox("Macro player", "play")
+    local lib = Hub.UI.Library
     local function set(key) return function(v) cfg[key] = v Core.save_config() end end
-    if levelId then
-        box:AddLabel(("Map: %s %s (%s)"):format(tostring(level.name), tostring(level._difficulty or ""), levelId), true)
-        local names = Macro.list()
-        table.insert(names, 1, "None")
-        options.select = box:AddDropdown("MacroSelect", {
-            Text = "Macro for this map", Values = names, Default = cfg.maps[levelId] or "None",
-            Callback = function(v)
-                cfg.maps[levelId] = v ~= "None" and v or nil
-                Core.save_config()
-            end,
-        })
-        box:AddButton("Refresh list", function()
-            local n = Macro.list()
-            table.insert(n, 1, "None")
-            options.select:SetValues(n)
-        end)
-    else
-        box:AddLabel("Pick a macro per map inside a match; it is remembered for that map.", true)
-    end
-    box:AddToggle("MacroPlay", { Text = "Play macro", Default = cfg.play, Callback = function(v)
-        set("play")(v)
-        if v and Macro.start then Macro.start() end
-    end })
-    box:AddSlider("MacroRetries", { Text = "Retries per step (0 = never skip)", Default = cfg.retries, Min = 0, Max = 100, Rounding = 0, Callback = set("retries") })
-    box:AddToggle("MacroInfinite", { Text = "Infinite retries", Default = cfg.infinite, Callback = set("infinite") })
-    box:AddToggle("MacroOverlay", { Text = "Show status bar", Default = cfg.overlay, Callback = function(v)
-        set("overlay")(v)
-        overlay.gui.Enabled = v
-    end })
-
-    local rec = Tabs.Macro:AddRightGroupbox("Macro recorder", "circle-dot")
-    options.name = rec:AddInput("MacroNewName", { Text = "New macro name", Default = "", Placeholder = "namek act1" })
     local function refresh()
         local n = Macro.list()
         options.file:SetValues(n)
         if options.select then table.insert(n, 1, "None") options.select:SetValues(n) end
     end
-    rec:AddButton("Create", function()
-        local n = (options.name.Value or ""):gsub("[\\/:*?\"<>|]", ""):match("^%s*(.-)%s*$")
-        if n == "" then Hub.UI.Library:Notify("Type a name first") return end
+
+    local manage = Tabs.Macro:AddLeftGroupbox("Manage", "folder")
+    options.file = manage:AddDropdown("MacroRecordFile", { Text = "Select Macro", Values = Macro.list(), AllowNull = true })
+    manage:AddInput("MacroNewName", { Text = "Create Macro", Default = "", Placeholder = "name, then Enter", Finished = true, Callback = function(v)
+        local n = (v or ""):gsub("[\\/:*?\"<>|]", ""):match("^%s*(.-)%s*$")
+        if n == "" then return end
+        if #n > 26 then lib:Notify("Name must be 1 to 26 characters") return end
         local path = ("%s/%s.json"):format(Core.paths.macro, n)
-        if isfile(path) then Hub.UI.Library:Notify(n .. " already exists") else writefile(path, "{}") end
+        if isfile(path) then lib:Notify(n .. " already exists") else writefile(path, "{}") end
         refresh()
         options.file:SetValue(n)
-    end)
-    options.file = rec:AddDropdown("MacroRecordFile", { Text = "Record into", Values = Macro.list(), AllowNull = true })
-    options.record = rec:AddToggle("MacroRecord", { Text = "Record", Default = false, Callback = function(v)
-        if Macro.record then Macro.record(v) elseif v then Hub.UI.Library:Notify("Record inside a match") end
     end })
-    rec:AddLabel("Records your own clicks (place, upgrade, sell, target, ability, wave skip). Stops and saves at match end.", true)
+    manage:AddButton({ Text = "Delete Selected Macro", DoubleClick = true, Func = function()
+        local n = options.file.Value
+        if not n then lib:Notify("Select a macro first") return end
+        delfile(("%s/%s.json"):format(Core.paths.macro, n))
+        for id, m in cfg.maps do if m == n then cfg.maps[id] = nil end end
+        Core.save_config()
+        options.file:SetValue(nil)
+        refresh()
+        lib:Notify("Deleted " .. n)
+    end })
+    manage:AddButton("Refresh list", refresh)
+
+    local main = Tabs.Macro:AddLeftGroupbox("Macro", "play")
+    main:AddToggle("MacroPlay", { Text = "Play Macro", Default = cfg.play, Callback = function(v)
+        set("play")(v)
+        if v and Macro.start then Macro.start() end
+    end })
+    options.record = main:AddToggle("MacroRecord", { Text = "Record Macro", Default = false, Callback = function(v)
+        if Macro.record then Macro.record(v) elseif v then lib:Notify("Record inside a match") end
+    end })
+    main:AddLabel("Records into Select Macro: place, upgrade, sell, target, ability, wave skip. Stops and saves at match end.", true)
+
+    local conf = Tabs.Macro:AddRightGroupbox("Play Macro Config", "sliders-horizontal")
+    conf:AddSlider("MacroRetries", { Text = "Macro Retry Limit", Tooltip = "Failed tries before a step is skipped. 0 = never skip.", Default = cfg.retries, Min = 0, Max = 100, Rounding = 0, Callback = set("retries") })
+    conf:AddToggle("MacroOverlay", { Text = "Show status bar", Default = cfg.overlay, Callback = function(v)
+        set("overlay")(v)
+        overlay.gui.Enabled = v
+    end })
+
+    local stage = Tabs.Macro:AddRightGroupbox("Select Stage Macro", "map")
+    if levelId then
+        stage:AddLabel(("Map: %s %s (%s)"):format(tostring(level.name), tostring(level._difficulty or ""), levelId), true)
+        local names = Macro.list()
+        table.insert(names, 1, "None")
+        options.select = stage:AddDropdown("MacroSelect", {
+            Text = "Stage Macro", Values = names, Default = cfg.maps[levelId] or "None",
+            Callback = function(v)
+                cfg.maps[levelId] = v ~= "None" and v or nil
+                Core.save_config()
+            end,
+        })
+        stage:AddButton("Clear Stage Macro", function() options.select:SetValue("None") end)
+    else
+        stage:AddLabel("Pick a macro per map inside a match; it is remembered for that map.", true)
+    end
 end
 
 if Hub.mode ~= "match" then return Macro end
@@ -306,7 +318,7 @@ function Macro.start()
                 if not pok then r, w = "fail", r end
                 if r ~= "fail" then res, why = r, w break end
                 tries += 1
-                local limit = (cfg.infinite or cfg.retries == 0) and math.huge or cfg.retries
+                local limit = cfg.retries == 0 and math.huge or cfg.retries
                 if tries >= limit then res, why = "skip", ("failed %d times%s"):format(tries, w and (": " .. tostring(w)) or "") break end
                 status("wait", ("retry %d%s"):format(tries, w and (" (" .. tostring(w) .. ")") or ""))
                 task.wait(1)

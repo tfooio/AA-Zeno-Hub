@@ -89,7 +89,7 @@ local Library = Hub.UI and Hub.UI.Library
 local function notify(msg) Core.log("webhook:", msg) if Library then Library:Notify(msg, 4) end end
 
 if Tabs then
-    local box = Tabs.Webhook:AddLeftGroupbox("Discord", "webhook")
+    local box = Tabs.Webhook:AddLeftGroupbox("Setting", "webhook")
     box:AddInput("WebhookUrl", {
         Text = "Webhook URL",
         Default = cfg.url,
@@ -102,13 +102,14 @@ if Tabs then
             Core.save_config()
         end,
     })
-    box:AddToggle("WebhookEnabled", { Text = "Send after each match", Default = cfg.enabled, Callback = function(v) cfg.enabled = v Core.save_config() end })
-    box:AddButton("Send test", function()
+    box:AddButton("Test Webhook", function()
         task.spawn(function()
             local ok, code = Webhook.send({ username = "Zeno Hub", embeds = { { title = "Test", description = "Webhook works.", color = 0x5865F2, footer = { text = game:GetService("Players").LocalPlayer.Name } } } })
             notify(ok and "test sent" or ("test failed: " .. tostring(code)))
         end)
     end)
+    local note = Tabs.Webhook:AddRightGroupbox("Notification", "bell")
+    note:AddToggle("WebhookEnabled", { Text = "Game Finished", Default = cfg.enabled, Callback = function(v) cfg.enabled = v Core.save_config() end })
 end
 
 -- Spawned so the HTTP call does not delay match.lua's next/replay on the same game_finished.
