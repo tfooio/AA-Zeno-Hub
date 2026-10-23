@@ -9,7 +9,7 @@ Sidebar tabs, in order: **Lobby, Joiner, Game, Auto Play, Macro, Webhook, Misc, 
 Done 2026-10-23: `src/ui.lua` creates these 8 tabs; each module adds its own sections when it is built (no empty placeholder sections).
 
 ## Done so far
-Core + UI shell, UI restructure to Nousigi tabs, Match flow (vote start, skip wave, next/replay/lobby, anti-AFK), Run log, Webhook (game finished + test). Macro player in progress.
+Core + UI shell, UI restructure to Nousigi tabs, Match flow (vote start, skip wave, next/replay/lobby, anti-AFK), Run log, Webhook (game finished + test). Macro player.
 
 ## Build order (one chat each)
 Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own feature note; test live through Potassium; update notes before ending.
@@ -20,7 +20,7 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 | 2 | Match flow | Game: Game Finished (Next/Replay/Lobby), Auto Vote Start, Auto Skip Wave | done (Stop Skip at Wave and Stage Type select still open) |
 | 3 | Run log | — | done |
 | 4 | Webhook | Webhook | done for game finished; other events below |
-| 5 | Macro player + status bar | Macro: Play Macro, retry limit, ignore timing | in progress |
+| 5 | Macro player + status bar | Macro: Play Macro, retry limit, ignore timing | done |
 | 6 | Macro recorder + manager | Macro: Manage, Importer/Exporter, Record, equip units | planned |
 | 7 | UI restructure to Nousigi tabs | all tabs | done (tabs; sections come with each feature) |
 | 8 | Joiners: world, legend, raid, mansion, challenge, daily | Joiner | planned |

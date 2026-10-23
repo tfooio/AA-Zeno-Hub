@@ -9,12 +9,15 @@ local env = getgenv()
 
 local cfg = Core.config.macro or {}
 Core.config.macro = cfg
-local defaults = { play = false, retries = 10, overlay = true, maps = {} }
+local defaults = { play = false, retries = 10, overlay = true, maps = {}, ignore_timing = false, sell_timing = true }
 for k, v in defaults do if cfg[k] == nil then cfg[k] = v end end
 
 local Macro = {}
 local TOLERANCE = 3 -- studs (XZ) when matching a step's Pos to a placed unit
 local function alive() return env.ZenoHub == Hub end
+
+-- Nousigi step names -> ours (older Zeno recordings use the right-hand names).
+local ALIAS = { sell_unit_ingame = "sell_unit", change_priority = "set_target", use_active_attack = "use_ability" }
 
 -- Parse: steps sorted by numeric key (JSON key order is not kept), Time = "<wave> <seconds into wave>".
 function Macro.list()
@@ -35,7 +38,8 @@ function Macro.load(name)
         local nums = s.Pos and tostring(s.Pos):split(",")
         for i, v in nums or {} do nums[i] = tonumber(v) end
         table.insert(steps, {
-            n = tonumber(k), type = s.Type, unit = s.Unit, priority = s.Priority,
+            n = tonumber(k), type = ALIAS[s.Type] or s.Type, unit = s.Unit, id = s.UnitId, key = s.UnitKey,
+            priority = s.Prio or s.Priority,
             wave = tonumber(w) or 0, time = tonumber(t) or 0,
             cf = nums and #nums == 12 and CFrame.new(table.unpack(nums)) or nil,
         })
@@ -157,6 +161,8 @@ if Tabs then
     main:AddLabel("Records into Select Macro: place, upgrade, sell, target, ability, wave skip. Stops and saves at match end.", true)
 
     local conf = Tabs.Macro:AddRightGroupbox("Play Macro Config", "sliders-horizontal")
+    conf:AddToggle("MacroIgnoreTiming", { Text = "Ignore Macro Timing", Tooltip = "Run each step as soon as its wave is reached and it is affordable; recorded wave skips are not sent.", Default = cfg.ignore_timing, Callback = set("ignore_timing") })
+    conf:AddToggle("MacroSellTiming", { Text = "No Ignore Sell Timing", Tooltip = "Keep the recorded seconds for sell steps even with Ignore Macro Timing on.", Default = cfg.sell_timing, Callback = set("sell_timing") })
     conf:AddSlider("MacroRetries", { Text = "Macro Retry Limit", Tooltip = "Failed tries before a step is skipped. 0 = never skip.", Default = cfg.retries, Min = 0, Max = 100, Rounding = 0, Callback = set("retries") })
     conf:AddToggle("MacroOverlay", { Text = "Show status bar", Default = cfg.overlay, Callback = function(v)
         set("overlay")(v)
@@ -196,7 +202,7 @@ local function hotbar()
     for _, uuid in col.equipped_units do
         local u = col.owned_units[uuid]
         local d = u and defs[u.unit_id]
-        if d then byName[d.name] = { uuid = uuid, id = u.unit_id, def = d } end
+        if d then byName[d.name] = { uuid = uuid, id = u.unit_id, def = d } byName[u.unit_id] = byName[d.name] end
     end
     return byName
 end
@@ -207,11 +213,11 @@ local function costScale()
     return v and v.Value or 1
 end
 
-local function unitAt(cf, tol)
+local function unitAt(cf, tol, id)
     local best, bestD
     for _, u in workspace._UNITS:GetChildren() do
         local s = u:FindFirstChild("_stats")
-        if s and s:FindFirstChild("player") and s.player.Value == LP then
+        if s and s:FindFirstChild("player") and s.player.Value == LP and (not id or s.id.Value == id) then
             local p = u:GetPivot().Position
             local d = Vector2.new(p.X - cf.X, p.Z - cf.Z).Magnitude
             if d <= (tol or TOLERANCE) and (not bestD or d < bestD) then best, bestD = u, d end
@@ -235,15 +241,29 @@ local function waitMoney(cost, run)
         task.wait(0.25)
     end
 end
+-- The unit a step acts on: the model its UnitKey's spawn step placed, else ours nearest Pos (same id if known).
+local function target(s, run)
+    local u = s.key and run.keys[s.key]
+    if u and u.Parent == workspace._UNITS then return u end
+    return s.cf and unitAt(s.cf, nil, s.id)
+end
 function actions.spawn_unit(s, run)
-    local h = run.hotbar[s.unit or ""]
+    local h = run.hotbar[s.id or ""] or run.hotbar[s.unit or ""]
     if not h then return "skip", "unit not on hotbar" end
     if not s.cf then return "skip", "no Pos" end
     if not waitMoney(h.def.cost * costScale(), run) then return "fail" end
-    return Game.invoke("spawn_unit", h.uuid, s.cf) == true and "ok" or "fail"
+    if Game.invoke("spawn_unit", h.uuid, s.cf) ~= true then return "fail" end
+    if s.key then
+        for _ = 1, 10 do
+            local u = unitAt(s.cf, 0.5, h.id)
+            if u then run.keys[s.key] = u break end
+            task.wait(0.1)
+        end
+    end
+    return "ok"
 end
 function actions.upgrade_unit_ingame(s, run)
-    local u = s.cf and unitAt(s.cf)
+    local u = target(s, run)
     if not u then return "fail", "no unit at Pos" end
     local st = u._stats
     if st.upgrade.Value >= st.max_upgrade.Value then return "skip", "already max" end
@@ -253,14 +273,14 @@ function actions.upgrade_unit_ingame(s, run)
     return Game.invoke("upgrade_unit_ingame", u) == true and "ok" or "fail"
 end
 function actions.sell_unit(s, run)
-    local u = s.cf and unitAt(s.cf)
+    local u = target(s, run)
     if not u then return "fail", "no unit at Pos" end
     local d = defs[u._stats.id.Value]
     if d and d.unsellable then return "skip", "unsellable" end
     return Game.invoke("sell_unit_ingame", u) == true and "ok" or "fail"
 end
 function actions.set_target(s, run)
-    local u = s.cf and unitAt(s.cf)
+    local u = target(s, run)
     if not u then return "fail", "no unit at Pos" end
     if not s.priority then return "skip", "no Priority" end
     Game.invoke("change_priority", u, s.priority)
@@ -268,8 +288,15 @@ function actions.set_target(s, run)
 end
 function actions.use_ability(s, run)
     -- shortcut: Auto Erwin (#8) does not exist yet; once it does, skip ability steps for its units here.
-    local u = s.cf and unitAt(s.cf)
+    local u = target(s, run)
     if not u then return "fail", "no unit at Pos" end
+    -- Like money, a cooldown is a wait, not a failure. last_active_cast is on the tick() clock (verified).
+    local st = u._stats
+    local last, cd = st:FindFirstChild("last_active_cast"), st:FindFirstChild("active_attack_cooldown")
+    while last and cd and run.live() and u.Parent == workspace._UNITS and tick() < last.Value + cd.Value do
+        status("wait", ("ability cooldown %.0fs"):format(last.Value + cd.Value - tick()))
+        task.wait(0.25)
+    end
     return Game.invoke("use_active_attack", u) == true and "ok" or "fail"
 end
 function actions.vote_wave_skip()
@@ -285,7 +312,7 @@ function Macro.start()
     if not name then status("wait", "no macro for " .. tostring(levelId)) return end
     runId += 1
     local myId = runId
-    local run = { live = function() return alive() and cfg.play and runId == myId end }
+    local run = { keys = {}, dead = {}, live = function() return alive() and cfg.play and runId == myId end }
     task.spawn(function()
         local ok, steps = pcall(Macro.load, name)
         if not ok then Core.log("ERROR macro load", name, steps) status("wait", "cannot read " .. name) return end
@@ -305,14 +332,22 @@ function Macro.start()
             local s = steps[i]
             status("next", describe(s))
             local wave = waveVal.Value
-            if wave < s.wave or (wave == s.wave and os.clock() - waveStart < s.time) then
-                status("wait", ("wave %d %.0fs -> %d %.0fs"):format(wave, os.clock() - waveStart, s.wave, s.time))
+            local timed = not cfg.ignore_timing or (s.type == "sell_unit" and cfg.sell_timing)
+            if cfg.ignore_timing and s.type == "vote_wave_skip" then
+                -- Nousigi does not replay recorded wave skips with timing ignored.
+                i += 1
+                continue
+            end
+            if wave < s.wave or (timed and wave == s.wave and os.clock() - waveStart < s.time) then
+                status("wait", timed and ("wave %d %.0fs -> %d %.0fs"):format(wave, os.clock() - waveStart, s.wave, s.time)
+                    or ("wave %d -> %d"):format(wave, s.wave))
                 task.wait(0.2)
                 continue
             end
             local fn = actions[s.type]
             local res, why, tries = nil, nil, 0
             if not fn then res, why = "skip", "unknown type" end
+            if s.type ~= "spawn_unit" and s.key and run.dead[s.key] then res, why = "skip", "its spawn step was skipped" end
             while not res and run.live() do
                 local pok, r, w = pcall(fn, s, run)
                 if not pok then r, w = "fail", r end
@@ -324,9 +359,13 @@ function Macro.start()
                 task.wait(1)
             end
             if not res then break end
-            if res == "skip" then Core.log("macro skip", describe(s), why) end
+            if res == "skip" then
+                Core.log("macro skip", describe(s), why)
+                if s.type == "spawn_unit" and s.key then run.dead[s.key] = true end
+            end
             status("last", describe(s) .. (res == "skip" and " SKIPPED" or ""))
             i += 1
+            task.wait(0.2) -- Nousigi's minimum gap between steps
         end
         if run.live() then status("next", "done") status("wait", "-") Core.log("macro finished", name) end
     end)

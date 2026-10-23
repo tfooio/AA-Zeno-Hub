@@ -1,7 +1,7 @@
 # Macro player + recorder + status bar (roadmap #5 and #6)
 
 ## Status
-Paused 2026-10-23 (user is studying Nousigi; tab layout may change to match it). Player verified live once (won Namek Act 1 from a hand reload at wave 3). After-teleport start and the recorder are untested since the last fixes.
+Player done 2026-10-23: plays Nousigi macros as is, verified live (see "Verified 2026-10-23 playback"). Recorder still writes our old step names; it moves to Nousigi's format in roadmap #6.
 
 ## Goal
 Play Nousigi-format macros: place / upgrade / sell / target / ability / wave skip, gated by wave time and money, with retries and skip; one macro per map; draggable status overlay. Record the player's own clicks into the same format.
@@ -12,7 +12,11 @@ Play Nousigi-format macros: place / upgrade / sell / target / ability / wave ski
 - Macro per map: keyed by `LevelData.id` (e.g. `namek_level_1` = mode + map + act). Picked in the Macro tab inside a match; remembered, so the next match on that level plays it without input.
 - Wave clock: seconds since `_wave_num` last changed (if the hub loads mid-wave, from load). A step runs once `wave > w` or `wave == w and elapsed >= s`.
 - `Unit` = `Units[unit_id].name` (display name, e.g. `Commander`), mapped to a hotbar uuid from `GUIService.session.collection.collection_profile_data`.
-- Placed unit for upgrade/sell/target/ability: our unit nearest the step's `Pos` in XZ, within 3 studs (model pivot sits ~1.3 above the spawn CFrame).
+- Step names: Nousigi's `sell_unit_ingame`, `change_priority` (`Prio`), `use_active_attack` are aliased to our `sell_unit`, `set_target` (`Priority`), `use_ability`; both load.
+- Placed unit for upgrade/sell/target/ability: the model placed by the spawn step with the same `UnitKey`; else our unit nearest `Pos` in XZ within 3 studs, same `UnitId` when given (model pivot sits ~1.3 above the spawn CFrame). Spawn picks the hotbar slot by `UnitId`, then by `Unit` name.
+- Strict file order, minimum 0.2 s between steps (Nousigi). A skipped spawn marks its `UnitKey` dead: later steps for that key skip at once instead of burning retries.
+- Ignore Macro Timing: gate on wave only; recorded `vote_wave_skip` steps are not sent (Nousigi). No Ignore Sell Timing (default on): sell steps keep their recorded seconds.
+- Ability: waits until `tick() >= _stats.last_active_cast + _stats.active_attack_cooldown` (a wait, not a retry).
 - Money: waits until `resource >= cost * player_cost_scale` (spawn `def.cost`, upgrade `def.upgrade[n+1].cost`); waiting does not use retries. A failed call retries every 1 s; after `retries` failures the step is skipped and logged (`macro skip`). Max-level upgrade and `unsellable` sell skip at once.
 - Extensions: `sell_unit`, `set_target` + `Priority`, `use_ability`.
 - Macro tab sections (Nousigi names): Manage (Select Macro, Create Macro = type + Enter, 1 to 26 chars, Delete Selected Macro = double click, Refresh list), Macro (Play Macro, Record Macro), Play Macro Config (Macro Retry Limit, Show status bar), Select Stage Macro (Stage Macro for the current level id, Clear Stage Macro).
@@ -57,9 +61,13 @@ Settings: Play Macro on, Ignore Macro Timing on, No Ignore Sell Timing on, Retry
 - Nousigi waits for that screen to close before it loads; hiding it (`TransitionUI.Enabled = false`) made Nousigi load about 25 s later.
 - Our hub should detect a stuck `TransitionUI` in a started match (e.g. still enabled 10 s after `_DATA.GameStarted` is true) and hide it, then continue. Also: our probes must never call a `:Method()` inside a `__namecall` hook before passing the call on.
 
+## Verified 2026-10-23 playback (Nousigi `zzplay.json` copied as `nousigi_namek1`, Namek Act 1)
+- Starts by itself after teleport and replay (6 s after load). Timing on: won, all steps in order. Ignore Macro Timing on: won; the only in-wave wait was the wave 11 sell held to its recorded 27.3 s.
+- Sea God was not equipped: its spawns skip ("unit not on hotbar") and its later steps skip at once.
+- `_stats.last_active_cast` is on the `tick()` clock; Erwin `active_attack_cooldown` = 60 on this account's copy.
+
 ## UNVERIFIED
-- Playback starting by itself after a teleport (fixes above not yet seen working).
-- Nousigi playback with Ignore Macro Timing off; Retry Limit behavior when a step cannot run; what happens to steps of waves already passed when playback starts late (waves 1 to 7 were not logged).
+- Nousigi's Retry Limit behavior when a step cannot run; Nousigi's handling of steps of waves already passed when playback starts late (ours runs them at once, in order).
 
 ## Open questions
 - Tab and option names may change to match Nousigi (see roadmap rewrite from the Nousigi study).
