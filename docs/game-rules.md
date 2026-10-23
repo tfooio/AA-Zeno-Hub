@@ -29,5 +29,12 @@ Rules:
 - +SPA% curse on a unit lengthens the ability cooldown (user "believes"; UNVERIFIED).
 - Typical setup: 4 buffers of one type (placement cap is 6).
 
-## Data to read in discovery (not yet known)
-Remote names and args (place, upgrade, sell, target, ability, vote skip, start, joiners), where wave / timer / money live, unit data tables (hundreds of units), inventory structure, buff remaining time and cooldown readout, how a unit's range is exposed.
+## Verified from game data (2026-10-23)
+See [remotes.md](remotes.md) for remotes and data paths.
+- Erwin (`erwin`, "Commander"): base cost 775 in data (user saw 800: likely a modifier, UNVERIFIED), physical, range 15, spawn_cap 6, ability `erwin:buff_units` cooldown 60, 6 upgrades (1000/1500/2000/4000/5500/7000).
+- Wendy (`wendy`, "Windsong"): cost 800, magic (+air), range 15, spawn_cap 6, ability `wendy:buff_units` cooldown 60, upgrades 1200/1750/2500/4000/6000/8000.
+- Elfy is `leafa_evolved` ("Elfy (Sylph)"). Bulby is `bulma`.
+- Buff duration (30s) and buff % are not in the Units table; probably in the `Buffs` data module or attack scripts: UNVERIFIED.
+
+## Still to read
+Where money and base HP live in match, buff remaining time readout, wave/timer values in match.

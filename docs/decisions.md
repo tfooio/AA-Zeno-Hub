@@ -16,3 +16,4 @@
 - Auto Erwin: two modes, a simple cycle (starts when 4 placed) and a smart mode (starts at 2 placed, re-plans from live state). Needs no stored map positions. Details in features/auto-erwin.md.
 - Log every run (placements, money over time, wave reached, drops) from day one; useful for coaching and goal farming later.
 - Docs live in this folder (`docs/`); one chat per feature.
+- (2026-10-23) Read game data through the game's own `Loader` (`load_data`, `load_client_service`) instead of scraping GUIs; call remotes directly with `InvokeServer` using the args the game's client code uses. Probe output goes to files, since the Potassium MCP console does not capture prints.

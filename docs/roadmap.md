@@ -5,9 +5,9 @@ Statuses: planned / in design / in progress / done. One chat per row (split big 
 ## 0. Discovery (needs executor)
 | Item | Status |
 |---|---|
-| Remote spy: place, upgrade, sell, target, ability, skip, start, joiners | planned |
-| Game state: wave, timer, money, base HP | planned |
-| Unit data dump, inventory structure, buff/cooldown readout | planned |
+| Remote spy: place, upgrade, sell, target, ability, skip, start, joiners | done (tested live, see [remotes](remotes.md)) |
+| Game state: wave, timer, money, base HP | done |
+| Unit data dump, inventory structure, buff/cooldown readout | done; Erwin chain tier check and `buff_off` payload still open |
 
 ## 1. Basics
 | Feature | Status |

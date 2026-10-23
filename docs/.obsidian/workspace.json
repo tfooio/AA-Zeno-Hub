@@ -1,20 +1,20 @@
 {
   "main": {
-    "id": "e57e40a7367f4878",
+    "id": "ca9bb900f0083488",
     "type": "split",
     "children": [
       {
-        "id": "c0b5f8b2d69eddd2",
+        "id": "45176f864eadcae0",
         "type": "tabs",
         "children": [
           {
-            "id": "76b7037b0168484d",
+            "id": "b20c23106e4aa42a",
             "type": "leaf",
             "state": {
-              "type": "graph",
+              "type": "empty",
               "state": {},
-              "icon": "lucide-git-fork",
-              "title": "Graph view"
+              "icon": "lucide-file",
+              "title": "New tab"
             }
           }
         ]
@@ -23,15 +23,15 @@
     "direction": "vertical"
   },
   "left": {
-    "id": "86ce1e17f0b8d5fc",
+    "id": "31c09c3c33da84ab",
     "type": "split",
     "children": [
       {
-        "id": "3dd77c57b42fb1bb",
+        "id": "1a6ee7895ce63634",
         "type": "tabs",
         "children": [
           {
-            "id": "7d9d943c94ca851b",
+            "id": "36462fc06a74b3d9",
             "type": "leaf",
             "state": {
               "type": "file-explorer",
@@ -46,7 +46,7 @@
             }
           },
           {
-            "id": "62633f9236697562",
+            "id": "bd4dd9efaf6e8e44",
             "type": "leaf",
             "state": {
               "type": "search",
@@ -63,7 +63,7 @@
             }
           },
           {
-            "id": "8c60a03c2cea0ce3",
+            "id": "392ee8ea5a51ab29",
             "type": "leaf",
             "state": {
               "type": "bookmarks",
@@ -82,15 +82,15 @@
     "width": 300
   },
   "right": {
-    "id": "a44d3792b3f51b98",
+    "id": "8fa469b6263f2266",
     "type": "split",
     "children": [
       {
-        "id": "d00bd4892e776a1b",
+        "id": "3304c611d5b72cfb",
         "type": "tabs",
         "children": [
           {
-            "id": "1374bd98a7712e8f",
+            "id": "d928fd9dc5567d50",
             "type": "leaf",
             "state": {
               "type": "backlink",
@@ -108,7 +108,7 @@
             }
           },
           {
-            "id": "bf8f6f2206dbea96",
+            "id": "19b3ab66f59b9e94",
             "type": "leaf",
             "state": {
               "type": "outgoing-link",
@@ -121,7 +121,7 @@
             }
           },
           {
-            "id": "536ad541c6ece82b",
+            "id": "66d5e424aa21d1f3",
             "type": "leaf",
             "state": {
               "type": "tag",
@@ -136,7 +136,7 @@
             }
           },
           {
-            "id": "d4669eabe0f7630c",
+            "id": "813e5be347ba52fa",
             "type": "leaf",
             "state": {
               "type": "all-properties",
@@ -150,7 +150,7 @@
             }
           },
           {
-            "id": "d5b04916063560aa",
+            "id": "b0904fbd731c0ac6",
             "type": "leaf",
             "state": {
               "type": "outline",
@@ -181,8 +181,6 @@
       "bases:Create new base": false
     }
   },
-  "active": "76b7037b0168484d",
-  "lastOpenFiles": [
-    "Welcome.md"
-  ]
+  "active": "b20c23106e4aa42a",
+  "lastOpenFiles": []
 }
