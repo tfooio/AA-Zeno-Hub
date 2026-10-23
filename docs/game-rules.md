@@ -26,7 +26,7 @@ Rules:
 - Strength formula (matches the user's numbers): `min(1, (1 + base)^(tier + 1) - 1)`.
 - Physical and magic buffs are isolated: magic buffers only buff magic units, physical only physical.
 - The caster does not buff himself (assumed; UNVERIFIED).
-- +SPA% curse on a unit lengthens the ability cooldown (user "believes"; UNVERIFIED).
+- +SPA% curse on a unit lengthens the ability cooldown: VERIFIED 2026-10-23, the user's cursed Erwin has `_stats.active_attack_cooldown` = 62.27 s (base 60). Players use it so the in-game auto ability alone keeps the 4-Erwin cycle going.
 - Typical setup: 4 buffers of one type (placement cap is 6).
 
 ## Verified from game data (2026-10-23)

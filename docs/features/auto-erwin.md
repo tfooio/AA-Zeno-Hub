@@ -20,8 +20,10 @@ Automate buff casting so DPS units hold close to 100% buff, with or without a ma
 - The macro never needs ability steps; playback skips recorded ability steps for units this director covers.
 - For no-macro Auto Play only: place Erwins clustered near an auto-detected middle position (all buffers mutually in range, DPS in range of all).
 
-## Verified facts
-None yet.
+## Verified facts (2026-10-23, live; details in game-tab.md)
+- Ability call: `use_active_attack(unitModel)`; readiness via `_stats.last_active_cast` (changes at each cast; compare deltas, not absolute time).
+- Observed Nousigi's Smart Auto Ability with 4 Erwins: one cast every ~16.4 s in rotation, ~65.6 s per unit. Our model says that is ~91% buff; an exact-cooldown director (0, 2, 30, 32 or even spacing at 60 s) gets ~100%.
+- Normal Auto Ability recasts at ~62.4 s (polling lag ~2.4 s).
 
 ## UNVERIFIED
 How to read buff remaining time and ability cooldown; the ability remote; whether the caster excludes itself; how +SPA changes the cooldown; money-gated placement timing (800 yen per Erwin).

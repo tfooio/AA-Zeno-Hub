@@ -14,6 +14,12 @@
 | [features/match-flow.md](features/match-flow.md) | Auto tab: vote start, wave skip, next/replay/lobby chain, anti-AFK |
 | [features/run-log.md](features/run-log.md) | One JSON line per match, `run_finished` event |
 | [features/webhook.md](features/webhook.md) | Discord embed per match, URL per account, test button |
+| [features/macro-recorder.md](features/macro-recorder.md) | How Nousigi records macros (observed) and the step format it writes |
+| [features/game-tab.md](features/game-tab.md) | Smart / Normal Auto Ability behavior, per-unit smart rules, equip notes, Game-tab settings |
+| [features/lobby-tab.md](features/lobby-tab.md) | Claimer, gold shop, equip best remote calls; equip_unit argument format |
+| [features/joiners.md](features/joiners.md) | How Nousigi's joiners call the lobby remotes (partial), matchmaking place and captcha note |
+| `reference/nousigi-config-defaults.json` | Nousigi's saved settings (webhook cleared): every option key, choice lists and defaults |
+| `reference/nousigi-ui-dump.txt` | Condensed dump (2026-10-23) of every tab, section, option title and description in Nousigi's AA UI, read from its live GUI. Tabs: Lobby, Joiner, Game, Auto Play, Macro, Webhook, Misc. Use as the feature checklist. |
 | `samples/` | Real macro files from other hubs (AA and another game) |
 | `../tools/erwin-sim/` | Python simulations of the buff chain (steady state, opening) |
 

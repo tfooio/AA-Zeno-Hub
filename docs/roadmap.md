@@ -1,33 +1,112 @@
 # Roadmap
 
-Statuses: planned / in design / in progress / done. One chat per row (split big rows into several chats).
+Goal (2026-10-23): every feature Nousigi's AA script has, structured the same way (tabs, sections, option names), plus our own extras. Source of truth for the list: `reference/nousigi-ui-dump.txt`. Differences from Nousigi are listed under "Our changes".
 
-## 0. Discovery (needs executor)
-| Item | Status |
-|---|---|
-| Remote spy: place, upgrade, sell, target, ability, skip, start, joiners | done (tested live, see [remotes](remotes.md)) |
-| Game state: wave, timer, money, base HP | done |
-| Unit data dump, inventory structure, buff/cooldown readout | done; Erwin chain tier check and `buff_off` payload still open |
+Statuses: done / in progress / planned / skip. One chat per row of the build order.
 
-## 1. Build order (one chat each, in this order)
+## UI structure (matches Nousigi)
+Sidebar tabs, in order: **Lobby, Joiner, Game, Auto Play, Macro, Webhook, Misc, Settings** (Settings = Information, UI setting, failsafe, config import/export, our Debug group). Inside a tab: sections with a title, then checkboxes, sliders, dropdowns, buttons. Each option has a one-line description.
+The current `src/ui.lua` tabs (Macro, Joiners, Auto, Farm Goals, Webhook, Settings) must be renamed to this layout when the Game / Lobby rows are built.
+
+## Done so far
+Core + UI shell, Match flow (vote start, skip wave, next/replay/lobby, anti-AFK), Run log, Webhook (game finished + test). Macro player in progress.
+
+## Build order (one chat each)
 Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own feature note; test live through Potassium; update notes before ending.
 
-| # | Feature (chat) | Scope | Done when | Status |
-|---|---|---|---|---|
-| 1 | Core + UI shell ([notes](features/core.md)) | loader, core, game helper, Obsidian tabs, teleport re-inject | runs in lobby and match | done |
-| 2 | Match flow (Auto tab) | auto vote start, auto wave skip, auto replay / next / leave to lobby after `game_finished`, anti-AFK | an unattended match loops replay 3 times | done |
-| 3 | Run log | append one JSON line per match from `game_finished` (mode, map, result, waves, time, rewards, drops) to `Data\runs\<UserName>.jsonl`; emit `run_finished` | 3 runs logged with correct fields | done |
-| 4 | Webhook ([notes](features/webhook.md)) | Discord embed on `run_finished` (result, rewards, drops), URL per account in config, test button | message arrives; URL never committed | done |
-| 5 | Macro player + status bar | load Nousigi-format JSON, place/upgrade/sell/target by money and wave, retries and skip, macro per mode+map dropdown, draggable status overlay | a sample macro clears Namek Act 1 | planned |
-| 6 | Macro recorder | create file, hook our own remote calls (spawn/upgrade/sell/priority/ability), save on stop and at match end, overwrite warning | record a run, replay it with #5, same result | planned |
-| 7 | Joiners | story, legend, raid, challenges, daily, event: pick target and difficulty, join, lock, start; resume after lobby teleport | each mode joins from the lobby with no input | planned |
-| 8 | Auto Erwin / Wendy / Elfy ([notes](features/auto-erwin.md)) | first a short discovery (chain tiers, `buff_off`, cooldown readout), then Cycle mode, then Smart mode | buff uptime logged near the sim numbers | in design |
-| 9 | Hosted build for friends | public loader URL (repo stays private), version check, config defaults | a friend's account loads it with one line | planned |
-| 10 | Utility pack | boost FPS, delete map, unit highlight, range preview, auto sell | toggles work and persist | planned |
-| 11 | Portals and infinity mansion joiners | portal item pick, portal replay vote, mansion | one portal run loops | planned |
-| 12 | Shops, summons, quests | auto claim quests and dailies, auto summon/shop with limits | items claimed without input | planned |
+| # | Feature (chat) | Covers checklist tabs | Status |
+|---|---|---|---|
+| 1 | Core + UI shell | — | done |
+| 2 | Match flow | Game: Game Finished (Next/Replay/Lobby), Auto Vote Start, Auto Skip Wave | done (Stop Skip at Wave and Stage Type select still open) |
+| 3 | Run log | — | done |
+| 4 | Webhook | Webhook | done for game finished; other events below |
+| 5 | Macro player + status bar | Macro: Play Macro, retry limit, ignore timing | in progress |
+| 6 | Macro recorder + manager | Macro: Manage, Importer/Exporter, Record, equip units | planned |
+| 7 | UI restructure to Nousigi tabs | all tabs (empty sections) | planned |
+| 8 | Joiners: world, legend, raid, mansion, challenge, daily | Joiner | planned |
+| 9 | Game tab: sell, leave, modifier, performance | Game | planned |
+| 10 | Auto Erwin / Wendy / Elfy + Smart Auto Ability | Game: Abilities | in design |
+| 11 | Auto Play (no macro) | Auto Play | planned |
+| 12 | Lobby tab: claimers, shop, summons, inventory | Lobby | planned |
+| 13 | Dungeon + Dungeon Run + Assassin Contract + Portal joiners | Joiner | planned |
+| 14 | Misc, Settings, failsafe, config import/export | Misc, Settings | planned |
+| 15 | Hosted build for friends | — | planned |
+| 16 | Goal farming (relics, crafting recipes) | our extra | later |
 
-Order reasons: 2 makes every later test unattended; 3 and 4 reuse the `game_finished` payload already verified; the player comes before the recorder because Nousigi sample macros exist to test it; joiners close the loop lobby → match → lobby; Erwin needs the macro player to skip ability steps.
+## Full feature checklist (mirrors Nousigi)
+Mark each row done in the feature's chat. `Own` = extra we add.
 
-## 3. Complex (after the game revamp is known)
-Goal-based item farming, Dungeon automation, Auto Play (no macro), macro editor, macro dry-run, per-run stats.
+### Lobby
+- Misc: Redeem all Codes, Right Click Teleport, Right Click Move, Max Camera Zoom Distance, Open GUI (dropdown)
+- Claimer: Auto Claim Quest, Auto Accept Daily Mission, Auto Claim Level Milestone, Auto Claim Battlepass
+- Shop: Auto Gold Shop (+ Select Buy Item)
+- Visual Inventory: Fake Trait Reroll GUI (local preview only), Highlight obtainable Units
+- Inventory: Auto Open Star (Capsule), Auto Equip Best
+- Auto Summon Banner: Unselect if Summoned, Teleport Lobby new Banner, Select Auto Sell Rarity (Summon)
+- Auto Summoner Special / Legacy (+ Auto Exchange Legacy Gem Amount) / Event (+ Select Banner)
+
+### Joiner
+- Auto Join Setting: Joiner Cooldown
+- World Joiner: Auto Join World, Select World, Select Act, Hard Mode, Join Highest, Join Matchmaking
+- Legend Joiner: Auto Join Legend, Select Stage
+- Raid Joiner: Auto Join Raid, Select Level
+- Infinity Mansion Joiner: Auto Join Infinity Mansion
+- Holiday Hunt Joiner: Auto Join Event (Matchmaking), Join Solo, Select Event
+- Dungeon Joiner (Cursed Womb key): Auto Join Dungeon
+- Portal Joiner: Auto Join Portal, Select Portal
+- Dungeon Run Joiner: Auto Join Dungeon Run, Auto Start Dungeon, Auto Buy Dungeon Shop (item priority), Auto Accept Shrine, Decline Shrine Curse, Open All Chest after Depth
+- Assassin Contract Joiner: Auto Join (Matchmaking), Tier Required, Select Ignore Challenge, Select Ignore Buff, Assassin Park Only, Auto Craft Deception Portal
+- Challenge Joiner: Auto Join Challenge, Select Reward, Teleport Lobby new Challenge
+- Daily Challenge Joiner: Auto Join Daily Challenge (Matchmaking)
+
+### Game
+- Manual Modified Features: Modded Placement (Place Anywhere), Infinite Range (Full AOE Unit Only) + Target Type + Set Current Standing Position, Griffin Dupe, Fused Hero Dupe, Fuse Vego-Carrot Anchor (dupes are low priority and unreliable: build last, flagged)
+- Gameplay: Auto Vote Start
+- Auto Skip Wave: Auto Skip Wave, Stop Skip at Wave, Select Stage Type
+- Auto Sell: Auto Sell Unit (+ Sell at Wave, Stage Type; skips unsellable), Auto Sell Farm
+- Auto Leave: Auto Leave, Leave at Wave
+- Abilities: Smart Auto Ability (+ View info), Normal Auto Ability
+- Unit Statistics: Show Unit's Max Upgrade Range on Placement, Check Placed Unit Worthiness and Takedowns
+- Auto Modifier: Auto Select Modifier (priority list), Reset Modifier Priority, Modifier Cap-Amount (per-card caps, about 40 cards)
+- Game Finished: Auto Next, Auto Replay, Auto Return Lobby
+- Performance: Delete Map, Boost FPS, Black Screen
+
+### Auto Play
+- Auto Play toggle (a stage macro has priority when Play Macro is on)
+- Placement Manage: Place Order, Place Wave, Place Limit (per slot 1 to 6; limit 0 = native, -1 = skip slot)
+- Position Manage (per game mode, stage, difficulty): Use Current Route, Set Middle Position, Reset Stage Positions
+- Slot Position: Select Slot, Placement Target, Position Mode, Slot Position Editor, Set / Reset position, Set Position Coordinates
+- Map Config: Place Gap, Hill Height, Distance Threshold, Placement Type, Prefer Position, Mass-Set Placement Type, Reset Position
+- Auto Upgrade: Auto Upgrade, Upgrade Limit (per slot; 0 max, -1 after others, -2 never), Upgrade and Place, Focus on Farm, Upgrade Method, Upgrade Order (per slot)
+- Advanced Automation: Auto Fuse Vego-Carrot Anchor, Auto Griffin Buff (needs Griffin Ascension + Commander)
+
+### Macro
+- Manage: Select Macro, Create Macro (1 to 26 characters), Delete Selected Macro
+- Importer/Exporter: Import Macro (JSON, Discord attachment URL, raw URL), Copy Macro json, Send Macro json via Webhook, Check Macro's Unit, Equip Macro's Units, Auto Equip Macro's Units (In-Game)
+- Macro: Play Macro, Record Macro
+- Play Macro Config: Ignore Macro Timing, No Ignore Sell Timing, Macro Retry Limit (0 never skips)
+- Information + assignments: Stage Macro (+ Clear), Select Raid / Infinity Mansion / Portal / Assassin Contract / Challenge Macro (one dropdown per map)
+
+### Webhook
+- Setting: Webhook URL, Mention Rares (Discord user id; blank = everyone), Test Webhook
+- Notification: Game Finished (done), Sent with Unit Stat, Unit Summoned, Dungeon Chest Opened
+
+### Misc
+- Teleport to Lobby if Players Join (off with matchmaking)
+- Secure: Walk Around
+
+### Settings (Nousigi: Information, UI Setting, Custom UI Colors, Failsafe, Auto Execute, Script Config)
+- UI Control: toggle keybind, mobile toggle button, Custom UI Colors (presets Light, Dracula, Midnight, Nord, Monokai, Solarized, Gruvbox, Ocean, Forest, plus per-role editor)
+- Failsafe: Auto Rejoin, Rejoin Ping Freeze
+- Auto Execute on Teleport (done in core)
+- Script Config: export (minify, JSON type, copy, send via webhook), import
+- Own: Debug group (done)
+
+### Own extras (not in Nousigi)
+Macro editor with timeline, macro dry-run validation, auto-switch macro after a loss, gems-per-hour stats, goal farming (relics / crafting), per-run logging (done), Erwin director with planner (see features/auto-erwin.md), config profiles.
+
+## Our changes vs Nousigi
+- No dupe-based shortcuts by default; they exist as flagged, last-built options.
+- Auto Erwin / Wendy / Elfy director replaces the manual ability timing step in macros.
+- Macro assigned per level id (mode + map + act), not only per stage type.
+- Run log and status bar overlay (Last / Next action) are extras.
