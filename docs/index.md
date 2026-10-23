@@ -9,6 +9,7 @@
 | [architecture.md](architecture.md) | Modules, folders, lobby vs match flow, config |
 | [remotes.md](remotes.md) | Verified remotes, args, lobby pads, client data paths |
 | [features/discovery.md](features/discovery.md) | Executor discovery status and next steps |
+| [features/core.md](features/core.md) | Loader, core modules, UI shell, dev sync, teleport re-inject |
 | [features/auto-erwin.md](features/auto-erwin.md) | Erwin/Wendy/Elfy buff chain director |
 | `samples/` | Real macro files from other hubs (AA and another game) |
 | `../tools/erwin-sim/` | Python simulations of the buff chain (steady state, opening) |

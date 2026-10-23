@@ -17,3 +17,6 @@
 - Log every run (placements, money over time, wave reached, drops) from day one; useful for coaching and goal farming later.
 - Docs live in this folder (`docs/`); one chat per feature.
 - (2026-10-23) Read game data through the game's own `Loader` (`load_data`, `load_client_service`) instead of scraping GUIs; call remotes directly with `InvokeServer` using the args the game's client code uses. Probe output goes to files, since the Potassium MCP console does not capture prints.
+- (2026-10-23) Dev mode: the executor cannot read the repo folder (sandboxed to workspace, junctions not followed), so `tools/sync.ps1` mirrors `loader.lua` + `src\` to `workspace\Zeno Hub\Dev\`. Run it after every edit.
+- (2026-10-23) Modules are `src/<name>.lua` chunks that get `Hub` as `...` and return a table; shared state lives on `getgenv().ZenoHub`. Non-UI per-account state goes in `Config\<UserName>\hub.json`; UI options use Obsidian SaveManager in the same folder.
+- (2026-10-23) `LocalPlayer.OnTeleport` does not fire in this setup: save state explicitly before invoking any teleporting remote.

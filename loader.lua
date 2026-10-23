@@ -1,0 +1,58 @@
+-- Zeno Hub loader (Anime Adventures). Entry point; also what queue_on_teleport re-runs.
+-- Dev mode: modules come from workspace "Zeno Hub/Dev/" (mirrored from the repo by tools/sync.ps1,
+-- since the executor cannot read outside workspace).
+if not game:IsLoaded() then game.Loaded:Wait() end
+
+local Players = game:GetService("Players")
+while not Players.LocalPlayer do task.wait() end
+
+local DEV_DIR = "Zeno Hub/Dev/"
+-- shortcut: no hosted build yet, set this when the repo is served somewhere reachable by HttpGet.
+local BASE_URL = nil
+local LOBBY_PLACE = 8304191830
+
+local env = getgenv()
+if env.ZenoHub and env.ZenoHub.unload then pcall(env.ZenoHub.unload) end
+
+local DEV = isfile(DEV_DIR .. "loader.lua")
+assert(DEV or BASE_URL, "Zeno Hub: no dev files and no BASE_URL")
+
+local Hub = {
+    dev = DEV,
+    mode = game.PlaceId == LOBBY_PLACE and "lobby" or "match",
+    connections = {},
+}
+env.ZenoHub = Hub
+
+function Hub.require(name)
+    local path = "src/" .. name .. ".lua"
+    local src = DEV and readfile(DEV_DIR .. path) or game:HttpGet(BASE_URL .. path)
+    local fn = assert(loadstring(src, "=Zeno/" .. path))
+    return fn(Hub)
+end
+
+function Hub.unload()
+    for _, c in Hub.connections do pcall(function() c:Disconnect() end) end
+    if Hub.Core then Hub.Core.save_config() end
+    if Hub.UI and Hub.UI.Library and not Hub.UI.Library.Unloaded then Hub.UI.Library:Unload() end
+    if env.ZenoHub == Hub then env.ZenoHub = nil end
+end
+
+-- Queue first so a teleport during module load still re-injects. The executor keeps every queued
+-- string (one per reload), so the queued code boots only once per server.
+local qot = queue_on_teleport or (syn and syn.queue_on_teleport)
+if qot and not env.ZenoHubQueued then
+    env.ZenoHubQueued = true
+    local boot = DEV and ('loadstring(readfile(%q))()'):format(DEV_DIR .. "loader.lua")
+        or ('loadstring(game:HttpGet(%q))()'):format(BASE_URL .. "loader.lua")
+    qot("if getgenv().ZenoHubBooted then return end getgenv().ZenoHubBooted = true " .. boot)
+end
+
+Hub.Core = Hub.require("core")
+Hub.Game = Hub.require("game")
+Hub.Core.log("loaded", Hub.mode, "place", game.PlaceId, DEV and "dev" or "hosted")
+
+local ok, err = pcall(function() Hub.UI = Hub.require("ui") end)
+if not ok then Hub.Core.log("ERROR ui:", err) end
+
+return Hub

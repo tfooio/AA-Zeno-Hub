@@ -12,8 +12,8 @@ Statuses: planned / in design / in progress / done. One chat per row (split big 
 ## 1. Basics
 | Feature | Status |
 |---|---|
-| Core: folders, config, log, events, loader | planned |
-| UI shell (Obsidian) and status bar | planned |
+| Core: folders, config, log, events, loader ([notes](features/core.md)) | done |
+| UI shell (Obsidian) and status bar | shell done; status bar planned |
 | Macro recorder | planned |
 | Macro player | planned |
 | Joiners: story, legend, raid, infinity mansion, portals, challenges | planned |

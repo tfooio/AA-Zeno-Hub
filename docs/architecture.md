@@ -1,4 +1,4 @@
-# Architecture (planned, nothing built yet)
+# Architecture (core built 2026-10-23, see features/core.md)
 
 ## Folders
 - Source: this repo. Runtime data: `workspace\Zeno Hub\`
@@ -9,6 +9,7 @@
 - Create folders one level at a time (makefolder is often not recursive).
 
 ## Modules (planned)
+Built: `loader.lua`, `src/core.lua` (fs, config, log, events), `src/game.lua` (read helper), `src/ui.lua`.
 `loader` plus `core` (fs, config, log, events), `game` (remotes, wave, units, money), `macro` (format, recorder, player), `ability` (buff director), `joiners/*`, `goals/planner`, `webhook`, `ui`.
 
 ## Lobby vs match
