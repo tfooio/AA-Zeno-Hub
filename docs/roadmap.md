@@ -108,5 +108,4 @@ Macro editor with timeline, macro dry-run validation, auto-switch macro after a 
 ## Our changes vs Nousigi
 - No dupe-based shortcuts by default; they exist as flagged, last-built options.
 - Auto Erwin / Wendy / Elfy director replaces the manual ability timing step in macros.
-- Macro assigned per level id (mode + map + act), not only per stage type.
 - Run log and status bar overlay (Last / Next action) are extras.

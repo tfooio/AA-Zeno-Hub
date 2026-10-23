@@ -9,7 +9,8 @@ Play Nousigi-format macros: place / upgrade / sell / target / ability / wave ski
 ## Design
 - `src/macro.lua`, loaded after `match`. Options in `Core.config.macro` (hub.json): `play`, `retries` (0 = never skip), `overlay`, `overlay_pos`, `maps[levelId] = macroName`.
 - Macros: `Macro\AnimeAdventures\<name>.json`. Steps sorted by numeric key; `Time` = `"<wave> <s>"`, `Pos` = 12-number CFrame (same as `tostring(CFrame)`).
-- Macro per map: keyed by `LevelData.id` (e.g. `namek_level_1` = mode + map + act). Picked in the Macro tab inside a match; remembered, so the next match on that level plays it without input.
+- Macro per mode + map (Nousigi layout, user rule): `cfg.stage[mode][map name]`. Macro tab has an Information label (this match's mode and map) and one section per mode, each with a dropdown per map plus "Clear <mode> Macros": Story, Legend, Raid (world names in in-game order, `Game.worlds`), Infinity Mansion and Daily Challenge (every `Maps` name, A to Z; shortcut: no map-pool data found), Challenge (story worlds). Works in the lobby too. Portal and Assassin Contract sections come with their joiners.
+- Mode/map of a match (`Macro.stageOf(LevelData)`): `id == "__DAILY_CHALLENGE"` → Daily; `_gamemode == "infinite_tower"` → Infinity Mansion; `_gamemode == "challenge"` → Challenge; world `legend_stage` → Legend; `raid_world` → Raid; else Story. Map = `Worlds[world].name`, for Daily / Mansion `Maps[map].name` (mansion room 301 = `dressrosa` = Puppet Island). Old `cfg.maps[levelId]` choices are moved once into the matching section.
 - Wave clock: seconds since `_wave_num` last changed (if the hub loads mid-wave, from load). A step runs once `wave > w` or `wave == w and elapsed >= s`.
 - `Unit` = `Units[unit_id].name` (display name, e.g. `Commander`), mapped to a hotbar uuid from `GUIService.session.collection.collection_profile_data`.
 - Step names: Nousigi's `sell_unit_ingame`, `change_priority` (`Prio`), `use_active_attack` are aliased to our `sell_unit`, `set_target` (`Priority`), `use_ability`; both load.
@@ -19,7 +20,7 @@ Play Nousigi-format macros: place / upgrade / sell / target / ability / wave ski
 - Ability: waits until `tick() >= _stats.last_active_cast + _stats.active_attack_cooldown` (a wait, not a retry).
 - Money: waits until `resource >= cost * player_cost_scale` (spawn `def.cost`, upgrade `def.upgrade[n+1].cost`); waiting does not use retries. A failed call retries every 1 s; after `retries` failures the step is skipped and logged (`macro skip`). Max-level upgrade and `unsellable` sell skip at once.
 - Extensions: `sell_unit`, `set_target` + `Priority`, `use_ability`.
-- Macro tab sections (Nousigi names): Manage (Select Macro, Create Macro = type + Enter, 1 to 26 chars, Delete Selected Macro = double click, Refresh list), Macro (Play Macro, Record Macro), Play Macro Config (Macro Retry Limit, Show status bar), Select Stage Macro (Stage Macro for the current level id, Clear Stage Macro).
+- Macro tab sections (Nousigi names): Manage (Select Macro, Create Macro = type + Enter, 1 to 26 chars, Delete Selected Macro = double click, also clears its stage assignments, Refresh list), Macro (Play Macro, Record Macro), Play Macro Config (Ignore Macro Timing, No Ignore Sell Timing, Macro Retry Limit, Show status bar), Information + Select <mode> Macro sections.
 - Recorder: records into Select Macro, toggle Record Macro. A non-empty file needs a second toggle within 10 s. Hooks `__namecall` InvokeServer for `spawn_unit`, `upgrade_unit_ingame`, `sell_unit_ingame`, `change_priority`, `use_active_attack`, `vote_wave_skip` with `not checkcaller()`, so only the game's own calls (the player's clicks) are recorded, not the hub's. Each action is confirmed (unit appears, upgrade +1, unit leaves `_UNITS`, priority set) before it is written; the file is saved after every step and on stop / `game_finished`. Upgrade/sell Pos reuses the recorded spawn Pos string.
 - Stops on `game_finished`, Play off, unload. Overlay: ScreenGui in `gethui()`, Last / Next / Waiting.
 
@@ -70,7 +71,6 @@ Settings: Play Macro on, Ignore Macro Timing on, No Ignore Sell Timing on, Retry
 - Nousigi's Retry Limit behavior when a step cannot run; Nousigi's handling of steps of waves already passed when playback starts late (ours runs them at once, in order).
 
 ## Open questions
-- TODO (user, 2026-10-23): Select Stage Macro must match Nousigi: one section per mode (Stage/story, Raid, Infinity Mansion, Portal, Assassin Contract, Challenge, ...), and inside each a dropdown per map of that mode; that is how a macro is assigned. Ours shows only the current level id inside a match. Rebuild after the joiners.
 - Tab and option names may change to match Nousigi (see roadmap rewrite from the Nousigi study).
 - Skip ability steps when Auto Erwin is on (shortcut comment in `use_ability`).
 - Decisions to add to decisions.md when resumed: macro keyed by level id; recorder records only `not checkcaller()` calls; hook is lazy cclosure.

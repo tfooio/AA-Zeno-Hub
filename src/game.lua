@@ -29,6 +29,26 @@ function Game.data(name)
     return L.load_data(script, name)
 end
 
+-- World ids of a kind ("story", "legend", "raid") in the in-game order (WorldLevelOrder, the same lists
+-- Nousigi shows); worlds missing from it go last, A to Z by display name.
+local ORDER_LISTS = { story = "WORLD_ORDER", legend = "LEGEND_WORLD_ORDER", raid = "RAID_WORLD_ORDER" }
+function Game.world_kind(w)
+    return w.legend_stage and "legend" or w.raid_world and "raid" or (w.levels and w.levels["1"] and "story") or nil
+end
+function Game.worlds(kind)
+    local Worlds = Game.data("Worlds")
+    local out, seen = {}, {}
+    local ok, lists = pcall(Game.data, "WorldLevelOrder")
+    for _, id in ok and lists[ORDER_LISTS[kind]] or {} do
+        if Worlds[id] and Game.world_kind(Worlds[id]) == kind and not seen[id] then seen[id] = true table.insert(out, id) end
+    end
+    local rest = {}
+    for id, w in Worlds do if not seen[id] and Game.world_kind(w) == kind then table.insert(rest, id) end end
+    table.sort(rest, function(a, b) return Worlds[a].name < Worlds[b].name end)
+    for _, id in rest do table.insert(out, id) end
+    return out
+end
+
 function Game.profile()
     local ok, svc = pcall(Game.loader().load_client_service, script, "LobbyServiceClient")
     return ok and svc and svc.session and svc.session.profile_data or nil

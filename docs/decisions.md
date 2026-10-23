@@ -29,3 +29,4 @@
 - (2026-10-23) Macro player plays Nousigi files unchanged: steps map to units by `UnitKey` (fallback nearest `Pos` + `UnitId`), money and ability cooldown are waits (not retries), a skipped spawn skips its key's later steps at once.
 - (2026-10-23) Recorder writes Nousigi's step format; in-game auto ability is recorded as one `toggle_auto_ability` step and replayed by our own cast-when-ready loop (setting `_auto_active` does nothing). UnitKey restarts per recording. Hook handlers raise thread identity to 8.
 - (2026-10-23) Joiners: pads only (solo, friendsOnly), no matchmaking. The user sets the join order with Priority 1..6 dropdowns. World / stage dropdowns follow the in-game order (WorldLevelOrder), not A to Z (user rule, applies to every world list).
+- (2026-10-23) Stage macros are chosen per mode + map (one section per mode, a dropdown per map, like Nousigi), not per level id; this replaces "Macro assigned per level id" from the roadmap's Our changes.

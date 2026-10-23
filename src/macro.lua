@@ -117,14 +117,75 @@ for _ = 1, 30 do
     task.wait(1)
 end
 local levelId = level and level.id
-local options = {}
+
+-- Stage macros, Nousigi layout: cfg.stage[mode][map name] = macro name.
+local Worlds, Maps = Game.data("Worlds"), Game.data("Maps")
+local function worldNames(kind)
+    local out = {}
+    for _, id in Game.worlds(kind) do if not table.find(out, Worlds[id].name) then table.insert(out, Worlds[id].name) end end
+    return out
+end
+local function allMaps()
+    local out = {}
+    for _, m in Maps do if m.name and not table.find(out, m.name) then table.insert(out, m.name) end end
+    table.sort(out)
+    return out
+end
+-- shortcut: Infinity Mansion and Daily list every map (no pool data found); narrow if the lists get unwieldy.
+local SECTIONS = {
+    { mode = "Story", maps = worldNames("story") },
+    { mode = "Legend", maps = worldNames("legend") },
+    { mode = "Raid", maps = worldNames("raid") },
+    { mode = "Infinity Mansion", maps = allMaps() },
+    { mode = "Challenge", maps = worldNames("story") },
+    { mode = "Daily Challenge", maps = allMaps() },
+}
+cfg.stage = cfg.stage or {}
+for _, sec in SECTIONS do cfg.stage[sec.mode] = cfg.stage[sec.mode] or {} end
+
+-- Mode + map of a match from its LevelData (fields verified in story, challenge and mansion matches).
+local function stageOf(ld)
+    if not ld then return end
+    local w = ld.world and Worlds[ld.world]
+    local map = (w and w.name) or (Maps[ld.map or ""] and Maps[ld.map].name) or ld._location_name
+    local mode
+    if ld.id == "__DAILY_CHALLENGE" then mode = "Daily Challenge"
+    elseif ld._gamemode == "infinite_tower" then mode = "Infinity Mansion"
+    elseif ld._gamemode == "challenge" then mode = "Challenge"
+    elseif w and w.legend_stage then mode = "Legend"
+    elseif w and w.raid_world then mode = "Raid"
+    elseif w then mode = "Story" end
+    if ld.id == "__DAILY_CHALLENGE" or ld._gamemode == "infinite_tower" then
+        map = (Maps[ld.map or ""] and Maps[ld.map].name) or ld._location_name or map
+    end
+    return mode, map
+end
+Macro.stageOf = stageOf
+
+-- One-time move of the old per-level-id choices (cfg.maps) into Story / Legend / Raid by world name.
+if cfg.maps then
+    local Levels = Game.data("Levels")
+    for id, name in cfg.maps do
+        local mode, map = stageOf(Levels[id])
+        if mode and map and cfg.stage[mode] then cfg.stage[mode][map] = name end
+    end
+    cfg.maps = nil
+    Core.save_config()
+end
+
+local options = { stage = {} }
 if Tabs then
     local lib = Hub.UI.Library
     local function set(key) return function(v) cfg[key] = v Core.save_config() end end
-    local function refresh()
+    local function withNone()
         local n = Macro.list()
-        options.file:SetValues(n)
-        if options.select then table.insert(n, 1, "None") options.select:SetValues(n) end
+        table.insert(n, 1, "None")
+        return n
+    end
+    local function refresh()
+        options.file:SetValues(Macro.list())
+        local n = withNone()
+        for _, d in options.stage do d:SetValues(n) end
     end
 
     local manage = Tabs.Macro:AddLeftGroupbox("Manage", "folder")
@@ -142,7 +203,7 @@ if Tabs then
         local n = options.file.Value
         if not n then lib:Notify("Select a macro first") return end
         delfile(("%s/%s.json"):format(Core.paths.macro, n))
-        for id, m in cfg.maps do if m == n then cfg.maps[id] = nil end end
+        for _, maps in cfg.stage do for map, m in maps do if m == n then maps[map] = nil end end end
         Core.save_config()
         options.file:SetValue(nil)
         refresh()
@@ -169,21 +230,25 @@ if Tabs then
         overlay.gui.Enabled = v
     end })
 
-    local stage = Tabs.Macro:AddRightGroupbox("Select Stage Macro", "map")
-    if levelId then
-        stage:AddLabel(("Map: %s %s (%s)"):format(tostring(level.name), tostring(level._difficulty or ""), levelId), true)
-        local names = Macro.list()
-        table.insert(names, 1, "None")
-        options.select = stage:AddDropdown("MacroSelect", {
-            Text = "Stage Macro", Values = names, Default = cfg.maps[levelId] or "None",
-            Callback = function(v)
-                cfg.maps[levelId] = v ~= "None" and v or nil
+    local info = Tabs.Macro:AddRightGroupbox("Information", "info")
+    local cur = Hub.mode == "match" and { stageOf(level) } or {}
+    info:AddLabel(cur[1] and ("This match: %s, %s"):format(cur[1], tostring(cur[2])) or "Pick a macro per map below; it plays whenever that mode and map loads.", true)
+    local names = withNone()
+    for _, sec in SECTIONS do
+        local box = Tabs.Macro:AddRightGroupbox(("Select %s Macro"):format(sec.mode), "map")
+        local mine, drops = cfg.stage[sec.mode], {}
+        for _, map in sec.maps do
+            local key = ("Stage_%s_%s"):format(sec.mode, map):gsub("%W", "_")
+            local d = box:AddDropdown(key, { Text = map, Values = names, Default = mine[map] or "None", Callback = function(v)
+                mine[map] = v ~= "None" and v or nil
                 Core.save_config()
-            end,
-        })
-        stage:AddButton("Clear Stage Macro", function() options.select:SetValue("None") end)
-    else
-        stage:AddLabel("Pick a macro per map inside a match; it is remembered for that map.", true)
+            end })
+            table.insert(options.stage, d)
+            table.insert(drops, d)
+        end
+        box:AddButton(("Clear %s Macros"):format(sec.mode), function()
+            for _, d in drops do d:SetValue("None") end
+        end)
     end
 end
 
@@ -316,8 +381,9 @@ local runId = 0
 function Macro.stop() runId += 1 status("wait", "stopped") end
 
 function Macro.start()
-    local name = cfg.maps[levelId]
-    if not name then status("wait", "no macro for " .. tostring(levelId)) return end
+    local mode, map = stageOf(level)
+    local name = mode and cfg.stage[mode] and cfg.stage[mode][map]
+    if not name then status("wait", ("no macro for %s, %s"):format(tostring(mode), tostring(map))) return end
     runId += 1
     local myId = runId
     local run = { keys = {}, dead = {}, auto = {}, live = function() return alive() and cfg.play and runId == myId end }
@@ -334,7 +400,7 @@ function Macro.start()
         end
         if not hok then Core.log("ERROR macro hotbar", hb) status("wait", "hotbar unreadable") return end
         run.hotbar = hb
-        Core.log("macro start", name, #steps, "steps", levelId)
+        Core.log("macro start", name, #steps, "steps", mode, map)
         task.spawn(function()
             while run.live() do
                 for u in run.auto do

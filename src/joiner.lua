@@ -31,27 +31,16 @@ local function unlocked(levelId)
     return ok and res == true
 end
 
--- World lists by kind, display name -> world id (story names are unique within a kind).
-local kinds = { story = {}, legend = {}, raid = {} }
-for id, w in Worlds do
-    local kind = w.legend_stage and "legend" or w.raid_world and "raid" or (w.levels and w.levels["1"] and "story")
-    if kind then kinds[kind][w.name] = id end
-end
--- In-game order (WorldLevelOrder; same lists Nousigi shows). Worlds missing from it go last, A to Z.
-local ORDER_LISTS = { story = "WORLD_ORDER", legend = "LEGEND_WORLD_ORDER", raid = "RAID_WORLD_ORDER" }
-local function names(kind)
-    local out, seen = {}, {}
-    local ok, lists = pcall(Game.data, "WorldLevelOrder")
-    for _, id in ok and lists[ORDER_LISTS[kind]] or {} do
-        local w = Worlds[id]
-        if w and kinds[kind][w.name] == id and not seen[w.name] then seen[w.name] = true table.insert(out, w.name) end
+-- Display name -> world id per kind, and the names in in-game order (Game.worlds).
+local kinds, ordered = {}, {}
+for _, kind in { "story", "legend", "raid" } do
+    kinds[kind], ordered[kind] = {}, {}
+    for _, id in Game.worlds(kind) do
+        local n = Worlds[id].name
+        if not kinds[kind][n] then kinds[kind][n] = id table.insert(ordered[kind], n) end
     end
-    local rest = {}
-    for n in kinds[kind] do if not seen[n] then table.insert(rest, n) end end
-    table.sort(rest)
-    for _, n in rest do table.insert(out, n) end
-    return out
 end
+local function names(kind) return table.clone(ordered[kind]) end
 -- Worlds[id].levels is keyed "1", "2" ... with { id = levelId } values.
 local function levelOf(worldId, label)
     local l = Worlds[worldId].levels[tostring(tonumber(label:match("%d+")))]
