@@ -12,6 +12,7 @@
 | [features/core.md](features/core.md) | Loader, core modules, UI shell, dev sync, teleport re-inject |
 | [features/auto-erwin.md](features/auto-erwin.md) | Erwin/Wendy/Elfy buff chain director |
 | [features/match-flow.md](features/match-flow.md) | Auto tab: vote start, wave skip, next/replay/lobby chain, anti-AFK |
+| [features/run-log.md](features/run-log.md) | One JSON line per match, `run_finished` event |
 | `samples/` | Real macro files from other hubs (AA and another game) |
 | `../tools/erwin-sim/` | Python simulations of the buff chain (steady state, opening) |
 
