@@ -21,7 +21,7 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 | 3 | Run log | — | done |
 | 4 | Webhook | Webhook | done for game finished; other events below |
 | 5 | Macro player + status bar | Macro: Play Macro, retry limit, ignore timing | done |
-| 6 | Macro recorder + manager | Macro: Manage, Importer/Exporter, Record, equip units | planned |
+| 6 | Macro recorder + manager | Macro: Manage, Importer/Exporter, Record, equip units | Manage + Record done; Importer/Exporter, equip units planned |
 | 7 | UI restructure to Nousigi tabs | all tabs | done (tabs; sections come with each feature) |
 | 8 | Joiners: world, legend, raid, mansion, challenge, daily | Joiner | planned |
 | 9 | Game tab: sell, leave, modifier, performance | Game | planned |

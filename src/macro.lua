@@ -39,7 +39,7 @@ function Macro.load(name)
         for i, v in nums or {} do nums[i] = tonumber(v) end
         table.insert(steps, {
             n = tonumber(k), type = ALIAS[s.Type] or s.Type, unit = s.Unit, id = s.UnitId, key = s.UnitKey,
-            priority = s.Prio or s.Priority,
+            priority = s.Prio or s.Priority, value = s.Value, upgrade = tonumber(s.Upgrade),
             wave = tonumber(w) or 0, time = tonumber(t) or 0,
             cf = nums and #nums == 12 and CFrame.new(table.unpack(nums)) or nil,
         })
@@ -266,6 +266,7 @@ function actions.upgrade_unit_ingame(s, run)
     local u = target(s, run)
     if not u then return "fail", "no unit at Pos" end
     local st = u._stats
+    if s.upgrade and st.upgrade.Value >= s.upgrade then return "ok" end -- already at the recorded level
     if st.upgrade.Value >= st.max_upgrade.Value then return "skip", "already max" end
     local up = defs[st.id.Value] and defs[st.id.Value].upgrade
     local nextUp = up and up[st.upgrade.Value + 1]
@@ -299,6 +300,13 @@ function actions.use_ability(s, run)
     end
     return Game.invoke("use_active_attack", u) == true and "ok" or "fail"
 end
+-- Our extension: the auto loop in Macro.start casts for units whose toggle is on (setting the attribute does not).
+function actions.toggle_auto_ability(s, run)
+    local u = target(s, run)
+    if not u then return "fail", "no unit at Pos" end
+    run.auto[u] = s.value == true or nil
+    return "ok"
+end
 function actions.vote_wave_skip()
     Game.invoke("vote_wave_skip")
     return "ok"
@@ -312,7 +320,7 @@ function Macro.start()
     if not name then status("wait", "no macro for " .. tostring(levelId)) return end
     runId += 1
     local myId = runId
-    local run = { keys = {}, dead = {}, live = function() return alive() and cfg.play and runId == myId end }
+    local run = { keys = {}, dead = {}, auto = {}, live = function() return alive() and cfg.play and runId == myId end }
     task.spawn(function()
         local ok, steps = pcall(Macro.load, name)
         if not ok then Core.log("ERROR macro load", name, steps) status("wait", "cannot read " .. name) return end
@@ -327,6 +335,17 @@ function Macro.start()
         if not hok then Core.log("ERROR macro hotbar", hb) status("wait", "hotbar unreadable") return end
         run.hotbar = hb
         Core.log("macro start", name, #steps, "steps", levelId)
+        task.spawn(function()
+            while run.live() do
+                for u in run.auto do
+                    local st = u.Parent == workspace._UNITS and u._stats
+                    local last, cd = st and st:FindFirstChild("last_active_cast"), st and st:FindFirstChild("active_attack_cooldown")
+                    if not st then run.auto[u] = nil
+                    elseif last and cd and tick() >= last.Value + cd.Value then pcall(Game.invoke, "use_active_attack", u) end
+                end
+                task.wait(0.5)
+            end
+        end)
         local i = 1
         while run.live() and i <= #steps do
             local s = steps[i]
@@ -373,74 +392,104 @@ end
 
 -- Recorder: hooks the game's own InvokeServer calls (checkcaller() is false for them), so only the
 -- player's clicks are recorded, not the hub's auto wave skip or playback. Each step is saved as it lands.
-local recording -- { name, steps = {}, spawns = { {cf, pos} } }
+local recording -- { name, steps, keys = {[model] = "p<n>"}, n, t0, hotbar, conns }
 local function save()
     local out = {}
     for i, s in recording.steps do out[tostring(i)] = s end
     writefile(("%s/%s.json"):format(Core.paths.macro, recording.name), HttpService:JSONEncode(out))
 end
-local function addStep(s)
+-- `at` is the moment of the click (taken before the handler waits for confirmation).
+local function now()
+    return { time = ("%d %s"):format(waveVal.Value, tostring(os.clock() - waveStart)), elapsed = os.clock() - recording.t0 }
+end
+local function addStep(s, at)
     if not recording then return end
-    s.Time = ("%d %s"):format(waveVal.Value, tostring(os.clock() - waveStart))
+    at = at or now()
+    s.Time, s.Elapsed, s.Clock = at.time, at.elapsed, "Wave"
     table.insert(recording.steps, s)
     pcall(save)
     status("last", ("rec #%d %s%s"):format(#recording.steps, s.Type, s.Unit and (" " .. s.Unit) or ""))
 end
--- Pos of a placed unit: the spawn Pos it was recorded with (same string as the spawn step), else its pivot.
-local function posOf(model)
-    local p = model:GetPivot().Position
-    for _, sp in recording.spawns do
-        if Vector2.new(p.X - sp.cf.X, p.Z - sp.cf.Z).Magnitude <= TOLERANCE then return sp.pos end
-    end
-    return tostring(CFrame.new(p))
-end
 local function mine(u) return typeof(u) == "Instance" and u:FindFirstChild("_stats") and u._stats:FindFirstChild("player") and u._stats.player.Value == LP end
+
+-- Nousigi step for a placed unit. UnitKey = p1, p2 ... in the order units are first seen by this recording.
+local unitStep
+local function keyOf(u)
+    local k = recording.keys[u]
+    if k then return k end
+    recording.n += 1
+    k = "p" .. recording.n
+    recording.keys[u] = k
+    -- In-game auto ability: one toggle step instead of every automatic cast (attribute set by the game's panel).
+    table.insert(recording.conns, u:GetAttributeChangedSignal("_auto_active"):Connect(function()
+        if recording and u.Parent == workspace._UNITS then
+            addStep(unitStep(u, "toggle_auto_ability", { Value = u:GetAttribute("_auto_active") == true }))
+        end
+    end))
+    return k
+end
+function unitStep(u, type, extra)
+    local id = u._stats.id.Value
+    local s = { Type = type, Unit = defs[id] and defs[id].name or id, UnitId = id, UnitKey = keyOf(u), Pos = tostring(u:GetPivot()) }
+    for k, v in extra or {} do s[k] = v end
+    return s
+end
 
 -- Each handler gets the call args and confirms the action took effect before recording it.
 local recorders = {}
-function recorders.spawn_unit(uuid, cf)
+function recorders.spawn_unit(at, uuid, cf)
     if typeof(cf) ~= "CFrame" then return end
-    local hb = recording.hotbar
-    local unitName
-    for name, h in hb do if h.uuid == uuid then unitName = name end end
     for _ = 1, 20 do
         task.wait(0.1)
         local u = unitAt(cf, 0.5)
-        if u and u._stats.upgrade.Value == 0 and not table.find(recording.seen, u) then
-            table.insert(recording.seen, u)
-            local pos = tostring(cf)
-            table.insert(recording.spawns, { cf = cf, pos = pos })
-            return addStep({ Type = "spawn_unit", Unit = unitName or tostring(uuid), Pos = pos })
+        if u and u._stats.upgrade.Value == 0 and not recording.keys[u] then
+            return addStep(unitStep(u, "spawn_unit", { Pos = tostring(cf) }), at)
         end
     end
 end
-function recorders.upgrade_unit_ingame(u)
+function recorders.upgrade_unit_ingame(at, u)
     if not mine(u) then return end
     local before = u._stats.upgrade.Value
     for _ = 1, 20 do
         task.wait(0.1)
-        if u._stats.upgrade.Value > before then return addStep({ Type = "upgrade_unit_ingame", Pos = posOf(u) }) end
+        local lvl = u._stats.upgrade.Value
+        if lvl > before then
+            -- Spam clicks: pending handlers share level changes; one step per level gained, each level once.
+            local from = math.max(recording.levels[u] or before, before)
+            recording.levels[u] = math.max(lvl, recording.levels[u] or 0)
+            for l = from + 1, lvl do addStep(unitStep(u, "upgrade_unit_ingame", { Upgrade = l }), at) end
+            return
+        end
     end
 end
-function recorders.sell_unit_ingame(u)
+function recorders.sell_unit_ingame(at, u)
     if not mine(u) then return end
-    local pos = posOf(u)
+    local step = unitStep(u, "sell_unit_ingame")
     for _ = 1, 20 do
         task.wait(0.1)
-        if u.Parent ~= workspace._UNITS then return addStep({ Type = "sell_unit", Pos = pos }) end
+        if u.Parent ~= workspace._UNITS then return addStep(step, at) end
     end
 end
-function recorders.change_priority(u, priority)
+function recorders.change_priority(at, u, priority)
     if not mine(u) then return end
     task.wait(0.5)
-    if u._stats.priority.Value == priority then addStep({ Type = "set_target", Pos = posOf(u), Priority = priority }) end
+    if u._stats.priority.Value == priority then addStep(unitStep(u, "change_priority", { Prio = priority }), at) end
 end
-function recorders.use_active_attack(u)
-    if not mine(u) then return end
-    -- shortcut: recorded even when the cast fails on cooldown (no reliable cast readout yet, see auto-erwin).
-    addStep({ Type = "use_ability", Pos = posOf(u) })
+function recorders.use_active_attack(at, u)
+    if not mine(u) or u:GetAttribute("_auto_active") then return end -- automatic casts come from the toggle step
+    local st = u._stats
+    local last = st:FindFirstChild("last_active_cast")
+    local before = last and last.Value
+    for _ = 1, 10 do
+        task.wait(0.1)
+        -- Only casts that happened (a click on cooldown does nothing).
+        if not last or last.Value ~= before then
+            local aid = st:FindFirstChild("active_attack")
+            return addStep(unitStep(u, "use_active_attack", { ActiveId = aid and aid.Value or nil }), at)
+        end
+    end
 end
-function recorders.vote_wave_skip() addStep({ Type = "vote_wave_skip" }) end
+function recorders.vote_wave_skip(at) addStep({ Type = "vote_wave_skip" }, at) end
 
 local c2s = game:GetService("ReplicatedStorage"):WaitForChild("endpoints"):WaitForChild("client_to_server")
 local watched = {}
@@ -449,9 +498,11 @@ for name in recorders do watched[c2s:WaitForChild(name, 10) or name] = name end
 -- The current hub's handler; the hook below calls it and outlives reloads.
 env.ZenoRecordHandler = function(self, ...)
     if not (recording and alive() and watched[self]) then return end
-    local fn, args = recorders[watched[self]], table.pack(...)
+    local fn, args, at = recorders[watched[self]], table.pack(...), now()
     task.spawn(function()
-        local ok, err = pcall(fn, table.unpack(args, 1, args.n))
+        -- The hook runs on the game's thread (identity 2), which cannot touch some instances; raise it.
+        setthreadidentity(8)
+        local ok, err = pcall(fn, at, table.unpack(args, 1, args.n))
         if not ok then Core.log("ERROR macro record", watched[self], err) end
     end)
 end
@@ -473,6 +524,7 @@ function Macro.record(on)
     if not on then
         if recording then
             pcall(save)
+            for _, c in recording.conns do c:Disconnect() end
             Core.log("macro recorded", recording.name, #recording.steps, "steps")
             status("wait", ("recorded %d steps into %s"):format(#recording.steps, recording.name))
             recording = nil
@@ -495,8 +547,11 @@ function Macro.record(on)
     local hok, hb = pcall(hotbar)
     if not hok then lib:Notify("Cannot read the hotbar") options.record:SetValue(false) return end
     installHook()
-    recording = { name = name, steps = {}, spawns = {}, seen = {}, hotbar = hb }
+    recording = { name = name, steps = {}, keys = {}, levels = {}, n = 0, t0 = os.clock(), hotbar = hb, conns = {} }
     pcall(save)
+    local placed = 0
+    for _, u in workspace._UNITS:GetChildren() do if mine(u) then placed += 1 end end
+    if placed > 0 then lib:Notify(("%d units were placed before recording: their steps replay by position only."):format(placed), 8) end
     Core.log("macro record start", name, levelId)
     status("wait", "recording into " .. name)
 end

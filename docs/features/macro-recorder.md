@@ -1,7 +1,7 @@
 # Macro recorder (roadmap #6)
 
 ## Status
-Design from live observation of Nousigi (2026-10-23). Nothing built.
+Recorder done 2026-10-23 (`src/macro.lua`), verified live with two hand-played Namek Act 1 matches; the first recording replayed to a win. Importer/Exporter and Equip Macro's Units are not built yet.
 
 ## Goal
 Record a run the way Nousigi does: toggle Record, play by hand, every action is saved; replay with the macro player.
@@ -43,10 +43,21 @@ Common: `Type`, `Time` = `"<wave> <seconds into wave>"`, `Elapsed` (seconds sinc
 - Write on every step (cheap, crash safe), warn before overwriting a non-empty file (we improve on Nousigi here).
 - Auto-stop and save at `game_finished` (win or loss).
 
+## Built (2026-10-23)
+- Writes Nousigi's format: `spawn_unit`, `upgrade_unit_ingame` (`Upgrade`), `sell_unit_ingame`, `change_priority` (`Prio`), `use_active_attack` (`ActiveId`), `vote_wave_skip`, plus our `toggle_auto_ability` (`Value`). Every unit step has `Unit`, `UnitId`, `UnitKey`, `Pos` (spawn: the CFrame sent; others: model pivot), `Time`, `Elapsed`, `Clock = "Wave"`. Empty file is `[]`.
+- `UnitKey` restarts at `p1` for every recording (fixes Nousigi's restart bug). Units already placed get a key when first acted on; a notice warns at record start.
+- `Time` is taken at the click, before waiting for confirmation. Only confirmed actions are written; an ability press counts only if `last_active_cast` changes; casts while `_auto_active` is true are not written.
+- Upgrade spam: one step per level gained, each level once (pending handlers share a per-unit level). Playback treats an upgrade step whose `Upgrade` the unit already has as done, so older files with duplicates play right.
+- The hook handler runs on the game's thread (identity 2), which raised "lacking capability Plugin" on some calls and lost 11 actions; it now calls `setthreadidentity(8)` first.
+
+## Verified live 2026-10-23
+- rec_test (34 steps, before the two fixes): replayed to a win, 0 skips; `toggle_auto_ability` playback cast p3 in waves 11 and 13.
+- rec_test2 (25 steps, after the fixes): no errors, upgrade levels contiguous per key, final levels matched the live units exactly (Bulby 6, Homura 1 / 6 / 0, one sold).
+
 ## UNVERIFIED
 - Whether the game's client code can be driven from the executor so that a recorder like Nousigi's sees it (we don't need this).
 - How `use_active_attack` and `use_custom_unit_control` appear in a recorded file.
 - `UnitKey` numbering after a replay or when a placed unit dies.
 
 ## Files touched
-None yet. Probe artifacts: `workspace\Nousigi Hub\Macro\AnimeAdventures\zzprobe.json` (test macro, can be deleted).
+`src/macro.lua`. Probe artifacts: `workspace\Nousigi Hub\Macro\AnimeAdventures\zzprobe.json` (test macro, can be deleted).
