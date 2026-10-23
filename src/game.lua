@@ -6,14 +6,27 @@ local LP = game:GetService("Players").LocalPlayer
 local Game = {}
 
 local Loader
+-- Right after a teleport the game's own scripts have not required Loader yet; requiring it first
+-- from our thread fails ("Cannot require a non-RobloxScript module"), so retry for up to 30 s.
 function Game.loader()
-    Loader = Loader or require(RS:WaitForChild("src"):WaitForChild("Loader"))
-    return Loader
+    for _ = 1, 30 do
+        if Loader then break end
+        local ok, res = pcall(require, RS:WaitForChild("src"):WaitForChild("Loader"))
+        if ok then Loader = res else task.wait(1) end
+    end
+    return assert(Loader, "Loader not available")
 end
 
 -- Units, Levels, Worlds, Maps, Items, Traits, Buffs, ...
+-- Same early-teleport require error as Game.loader for data modules the game has not loaded yet.
 function Game.data(name)
-    return Game.loader().load_data(script, name)
+    local L = Game.loader()
+    for _ = 1, 29 do
+        local ok, res = pcall(L.load_data, script, name)
+        if ok then return res end
+        task.wait(1)
+    end
+    return L.load_data(script, name)
 end
 
 function Game.profile()

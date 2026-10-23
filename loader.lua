@@ -64,4 +64,7 @@ if not ok then Hub.Core.log("ERROR webhook:", err) end
 ok, err = pcall(function() Hub.Match = Hub.require("match") end)
 if not ok then Hub.Core.log("ERROR match:", err) end
 
+ok, err = xpcall(function() Hub.Macro = Hub.require("macro") end, debug.traceback)
+if not ok then Hub.Core.log("ERROR macro:", err) end
+
 return Hub
