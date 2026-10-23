@@ -1,0 +1,34 @@
+# Match flow (Auto tab, roadmap #2)
+
+## Status
+Done 2026-10-23 (replay loop tested live). Next and the Lobby fallback still untested.
+
+## Goal
+Unattended matches: auto vote start, auto wave skip, replay / next / lobby after `game_finished`, anti-AFK.
+
+## Design
+- `src/match.lua`, loaded by the loader after the UI (pcall). Adds the "Match flow" groupbox to the Auto tab.
+- Options in `Core.config.auto` (hub.json): `vote_start`, `wave_skip`, `next`, `replay`, `lobby`, `finish_delay` (s), `anti_afk`. Saved on every change, so they survive teleports with no SaveManager config.
+- Vote start: while `_DATA.VoteStart.VotingFinished` is false, call `vote_start` every 2 s (server errors on the first votes after load, harmless).
+- Wave skip: on `start_vote_wave_skip`, call `vote_wave_skip`.
+- `game_finished`: `Core.emit("game_finished", result)` (for run log / webhook), then build a chain of enabled + available actions in order Next → Replay → Lobby, save config (`auto.runs` +1), and call each in turn, 15 s apart, until one teleports.
+- Availability copies the end screen's own logic (`0.0247...lua` decompile): Next = story + victory + `ProgressionServiceCore.get_next_story_level(id)`; Replay = story victory, or `GameplaySettings.REPLAY_GAMEMODES[_gamemode]`, or `LevelServiceCore.level_can_replay(LevelData, victory)`. Portals, contracts, dungeons, infinite tower are excluded (they need a pick UI).
+- Anti-AFK: `LocalPlayer.Idled` → `VirtualUser:ClickButton2`. Runs in lobby and match.
+
+## Verified facts
+- `game_finished`, `start_vote_wave_skip`, `replay_started`, `vote_replay_changed` are RemoteEvents in `endpoints.server_to_client`.
+- In the match place the endpoint folders are not populated when the hub loads: always `WaitForChild` (now done in `Game.remote`). The first version crashed here, so auto replay never hooked `game_finished`.
+- Namek Act 1 loss: `level_can_replay` is true (chain = Replay, Lobby). Win chain = Next, Replay, Lobby.
+- Unattended loop: 3 losses on Namek Act 1 in a row, each `game_finished` → replay vote 3 s later → re-injected hub in the new match ~3 s after that (11:17–11:23). No load errors.
+
+## UNVERIFIED
+- `next_story` vote (from game code only). Check: win Namek Act 1 with Next on, expect Act 2.
+- Lobby fallback after a call that does not teleport (needs a case where Replay is refused).
+- `vote_start` on a mode that does not auto-start (raid/infinite).
+- Anti-AFK actually prevents the 20 min kick (not waited out).
+
+## Open questions
+- Stop after N runs / on a goal: belongs to Farm Goals, not here.
+
+## Files touched
+`src/match.lua`, `src/game.lua` (`Game.remote` waits for the endpoint), `loader.lua`.

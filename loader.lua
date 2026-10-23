@@ -55,4 +55,7 @@ Hub.Core.log("loaded", Hub.mode, "place", game.PlaceId, DEV and "dev" or "hosted
 local ok, err = pcall(function() Hub.UI = Hub.require("ui") end)
 if not ok then Hub.Core.log("ERROR ui:", err) end
 
+ok, err = pcall(function() Hub.Match = Hub.require("match") end)
+if not ok then Hub.Core.log("ERROR match:", err) end
+
 return Hub

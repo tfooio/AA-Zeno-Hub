@@ -20,3 +20,4 @@
 - (2026-10-23) Dev mode: the executor cannot read the repo folder (sandboxed to workspace, junctions not followed), so `tools/sync.ps1` mirrors `loader.lua` + `src\` to `workspace\Zeno Hub\Dev\`. Run it after every edit.
 - (2026-10-23) Modules are `src/<name>.lua` chunks that get `Hub` as `...` and return a table; shared state lives on `getgenv().ZenoHub`. Non-UI per-account state goes in `Config\<UserName>\hub.json`; UI options use Obsidian SaveManager in the same folder.
 - (2026-10-23) `LocalPlayer.OnTeleport` does not fire in this setup: save state explicitly before invoking any teleporting remote.
+- (2026-10-23) Match flow: Next / Replay / Lobby are separate toggles, tried in that order as a fallback chain (only enabled and available ones; availability uses the end screen's own checks). Auto options live in `Core.config.auto`, not SaveManager, so they apply after every teleport.

@@ -22,7 +22,8 @@ function Game.profile()
 end
 
 function Game.remote(name)
-    return RS.endpoints.client_to_server[name]
+    -- Endpoints replicate a moment after the match place loads.
+    return RS:WaitForChild("endpoints"):WaitForChild("client_to_server"):WaitForChild(name, 30)
 end
 
 function Game.invoke(name, ...)
