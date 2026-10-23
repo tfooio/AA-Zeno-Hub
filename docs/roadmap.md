@@ -17,7 +17,7 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 | 1 | Core + UI shell ([notes](features/core.md)) | loader, core, game helper, Obsidian tabs, teleport re-inject | runs in lobby and match | done |
 | 2 | Match flow (Auto tab) | auto vote start, auto wave skip, auto replay / next / leave to lobby after `game_finished`, anti-AFK | an unattended match loops replay 3 times | done |
 | 3 | Run log | append one JSON line per match from `game_finished` (mode, map, result, waves, time, rewards, drops) to `Data\runs\<UserName>.jsonl`; emit `run_finished` | 3 runs logged with correct fields | done |
-| 4 | Webhook | Discord embed on `run_finished` (result, rewards, drops), URL per account in config, test button | message arrives; URL never committed | planned |
+| 4 | Webhook ([notes](features/webhook.md)) | Discord embed on `run_finished` (result, rewards, drops), URL per account in config, test button | message arrives; URL never committed | done |
 | 5 | Macro player + status bar | load Nousigi-format JSON, place/upgrade/sell/target by money and wave, retries and skip, macro per mode+map dropdown, draggable status overlay | a sample macro clears Namek Act 1 | planned |
 | 6 | Macro recorder | create file, hook our own remote calls (spawn/upgrade/sell/priority/ability), save on stop and at match end, overwrite warning | record a run, replay it with #5, same result | planned |
 | 7 | Joiners | story, legend, raid, challenges, daily, event: pick target and difficulty, join, lock, start; resume after lobby teleport | each mode joins from the lobby with no input | planned |

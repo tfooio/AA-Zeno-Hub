@@ -13,6 +13,7 @@
 | [features/auto-erwin.md](features/auto-erwin.md) | Erwin/Wendy/Elfy buff chain director |
 | [features/match-flow.md](features/match-flow.md) | Auto tab: vote start, wave skip, next/replay/lobby chain, anti-AFK |
 | [features/run-log.md](features/run-log.md) | One JSON line per match, `run_finished` event |
+| [features/webhook.md](features/webhook.md) | Discord embed per match, URL per account, test button |
 | `samples/` | Real macro files from other hubs (AA and another game) |
 | `../tools/erwin-sim/` | Python simulations of the buff chain (steady state, opening) |
 

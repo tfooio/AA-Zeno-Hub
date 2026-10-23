@@ -58,6 +58,9 @@ if not ok then Hub.Core.log("ERROR ui:", err) end
 ok, err = pcall(function() Hub.RunLog = Hub.require("runlog") end)
 if not ok then Hub.Core.log("ERROR runlog:", err) end
 
+ok, err = pcall(function() Hub.Webhook = Hub.require("webhook") end)
+if not ok then Hub.Core.log("ERROR webhook:", err) end
+
 ok, err = pcall(function() Hub.Match = Hub.require("match") end)
 if not ok then Hub.Core.log("ERROR match:", err) end
 
