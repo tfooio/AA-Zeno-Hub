@@ -16,7 +16,8 @@ local function plain(v, depth)
     if v == nil then return nil end
     if t ~= "table" or depth > 6 then return tostring(v) end
     local out = {}
-    for k, x in v do out[tostring(k)] = plain(x, depth + 1) end
+    -- keep number keys so lists stay JSON arrays
+    for k, x in v do out[type(k) == "number" and k or tostring(k)] = plain(x, depth + 1) end
     return out
 end
 
