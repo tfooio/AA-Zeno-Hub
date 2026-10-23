@@ -70,6 +70,7 @@ Settings: Play Macro on, Ignore Macro Timing on, No Ignore Sell Timing on, Retry
 - Nousigi's Retry Limit behavior when a step cannot run; Nousigi's handling of steps of waves already passed when playback starts late (ours runs them at once, in order).
 
 ## Open questions
+- TODO (user, 2026-10-23): Select Stage Macro must match Nousigi: one section per mode (Stage/story, Raid, Infinity Mansion, Portal, Assassin Contract, Challenge, ...), and inside each a dropdown per map of that mode; that is how a macro is assigned. Ours shows only the current level id inside a match. Rebuild after the joiners.
 - Tab and option names may change to match Nousigi (see roadmap rewrite from the Nousigi study).
 - Skip ability steps when Auto Erwin is on (shortcut comment in `use_ability`).
 - Decisions to add to decisions.md when resumed: macro keyed by level id; recorder records only `not checkcaller()` calls; hook is lazy cclosure.

@@ -1,7 +1,17 @@
 # Joiners (roadmap #8, #13)
 
 ## Status
-Observation of Nousigi's joiners, 2026-10-23 (partial). Nothing built.
+Built 2026-10-23 (`src/joiner.lua`): World, Legend, Raid, Infinity Mansion, Challenge, Daily Challenge, Joiner Cooldown, user-set Priority. Each joiner verified live (joined the right level). Not built: Holiday Hunt, Dungeon, Portal, Dungeon Run, Assassin Contract (roadmap #13), matchmaking options.
+
+## Built (ours)
+- Options in `Core.config.joiner` (hub.json). Lobby loop: after Joiner Cooldown, every 3 s try enabled joiners in **Priority** order (6 dropdowns "Priority 1..6"; a mode missing from the order is filled into an empty slot / the end at load). A joiner that started a match is not retried for 60 s.
+- Pad modes: free pad = `Owner` nil and not `Teleporting`; `request_join_lobby`, then for owner-picked pads `request_lock_level(pad, level, true, diff)` + `request_start_game`; if still in the lobby 20 s later, `request_leave_lobby`.
+- **Challenge / Daily pads ignore `request_start_game`** (tested: no teleport). Join only and wait for the pad timer (~35 s here); leave if no teleport in 90 s.
+- Lists come from game data: `Worlds` (`legend_stage`, `raid_world`, else story; `levels["1".."6"] = {id}`, `infinite.id`), ordered by `WorldLevelOrder.WORLD_ORDER / LEGEND_WORLD_ORDER / RAID_WORLD_ORDER` (same order as Nousigi).
+- Locks: `ProgressionServiceCore.check_if_unlocked_level(profile.level_data, id)`, `check_if_unlocked_difficulty(level_data, id, "Hard")`. Join Highest = unlocked story level with the highest `story_world_rank`, `story_level_rank` (here `shibuya_level_6`).
+- Challenge: `get_normal_challenge()` returns `current_uuid`, `current_challenge`, `current_level_id`, `current_reward._show_rewards[i].params.item_id` (e.g. `StarFruitPink`). Select Reward (multi, empty = any) matches those ids. Each challenge uuid is tried once (shortcut, no retry after a loss). Daily: `get_daily_challenge().current_level._override_random_seed` is used as its id, tried once.
+- Infinity Mansion: no pad. `request_start_infinite_tower(floor, "Normal"|"Hard")` (from the game's start button) with `profile.level_data.infinite_tower.floor_reached` (301 here). Match `_gamemode = "infinite_tower"`, `LevelData.id` is nil.
+- Verified live 2026-10-23: World `namek_level_1` Normal, Raid `morioh_level_1` Hard, Legend `jojo_legend_1` Hard (place 14229762361), Challenge `namek_level_2` double_cost, Daily `__DAILY_CHALLENGE`, Mansion room 301; World + Raid both on with Raid at Priority 1 joined Raid.
 
 ## Goal
 Join each mode from the lobby with no input, matching Nousigi's Joiner tab.
