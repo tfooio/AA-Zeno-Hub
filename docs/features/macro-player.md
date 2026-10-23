@@ -73,7 +73,7 @@ Settings: Play Macro on, Ignore Macro Timing on, No Ignore Sell Timing on, Retry
 ## Open questions
 - Tab and option names may change to match Nousigi (see roadmap rewrite from the Nousigi study).
 - Skip ability steps when Auto Erwin is on (shortcut comment in `use_ability`).
-- Decisions to add to decisions.md when resumed: macro keyed by level id; recorder records only `not checkcaller()` calls; hook is lazy cclosure.
+- Decisions still to add to decisions.md: recorder records only `not checkcaller()` calls; hook is a lazy cclosure.
 
 ## Files touched
 `src/macro.lua`, `src/game.lua` (retries), `loader.lua`. Test macro (not committed): `workspace\Zeno Hub\Macro\AnimeAdventures\namek_act1_test.json`.
