@@ -1,7 +1,7 @@
 # Match flow (Auto tab, roadmap #2)
 
 ## Status
-Done 2026-10-23 (replay loop tested live). Next and the Lobby fallback still untested.
+Done 2026-10-23 (replay loop and Next tested live). Lobby fallback still untested.
 
 ## Goal
 Unattended matches: auto vote start, auto wave skip, replay / next / lobby after `game_finished`, anti-AFK.
@@ -20,9 +20,10 @@ Unattended matches: auto vote start, auto wave skip, replay / next / lobby after
 - In the match place the endpoint folders are not populated when the hub loads: always `WaitForChild` (now done in `Game.remote`). The first version crashed here, so auto replay never hooked `game_finished`.
 - Namek Act 1 loss: `level_can_replay` is true (chain = Replay, Lobby). Win chain = Next, Replay, Lobby.
 - Unattended loop: 3 losses on Namek Act 1 in a row, each `game_finished` → replay vote 3 s later → re-injected hub in the new match ~3 s after that (11:17–11:23). No load errors.
+- In the match, `LobbyServiceClient` has no session; the hotbar is at `GUIService.session.collection.collection_profile_data.equipped_units` (also `StatsServiceClient`, `UnitCollectionServiceClient`).
+- Next: win on Namek Act 1 (one Erwin, upgraded to max) → chain 3 → `next_story` 3 s later → hub reloaded in `namek_level_2` 8 s after that.
 
 ## UNVERIFIED
-- `next_story` vote (from game code only). Check: win Namek Act 1 with Next on, expect Act 2.
 - Lobby fallback after a call that does not teleport (needs a case where Replay is refused).
 - `vote_start` on a mode that does not auto-start (raid/infinite).
 - Anti-AFK actually prevents the 20 min kick (not waited out).
