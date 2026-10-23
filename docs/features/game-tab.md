@@ -15,6 +15,12 @@ Partly observed in Nousigi, 2026-10-23. Nothing built. Auto Sell / Auto Sell Far
   - Other: enlightened (nirvana) switches to Scythe form (upgrade 3+); fiery commander (hellfire) needs a boss in range and more than 250 souls (upgrade 8+); illusionist (final) when enemies approach the base; illusionist (transcended) when a boss is below 35% health; usurper (founder) on boss waves.
 - Buff units are keyed by data id (`erwin`, `wendy`, `leafa_evolved`); display names above are as listed in Nousigi.
 
+## Snow Reaper (Final) meter ability (measured 2026-10-23, GamingBros_YT client, 3 placed)
+- Unit id `rukia_bankai_evolved`, spawn cap 3. Toggle ability: `_stats.active_attack` is `rukia_bankai:active` while idle and `rukia_bankai:off` while on (it names what the next press does). Cast with `use_active_attack(model)` like Erwin. Cooldown between presses `_stats.active_attack_cooldown` = 4 s.
+- Meter `_stats.rukia_bankai_active_bar` (0 to 100): drains about **4.9/s while on** (full bar lasts ~20 s), refills about **2.2/s while off** (empty to full ~45 s). At 0 she switches herself off. `_stats.attack_freeze` toggles during use (meaning UNVERIFIED).
+- **Ceiling:** with one on at a time, sustained uptime is at most drain*U = refill*(3-U), so U = 3*2.2/(4.9+2.2) = **~93%**; 100% is only possible early while the bars start full. A smart rotation should: keep one on; when its bar is low (about 2 s left), turn on the fullest idle one, then the low one off (respect the 4 s cooldown); only run while enemies are in range so the bars are not wasted on empty waves (this is how to get closer to 100% where it matters). Rates may differ per unit (traits, upgrades): read them live, do not hard-code.
+- **Rotation test (2026-10-23, `workspace\Zeno Hub\snow_rotation.lua`, waves 23 to 28):** switch at bar <= 12 to the fullest idle one with bar >= 30, then turn the low one off 0.2 s later; off when no enemy is in range. Every press returned `true`. Over 200 s: **freeze on 100% of the time, no gaps**, two on at once in 10.8% of samples (the handoff moments). As predicted, the bar each one starts with kept falling (100, 95, 91 ... 55, 37.5) and turns got shorter (about 18 s down to 7 s), so gaps would start a few minutes later; the run ended (sent to lobby, cause unknown, not this script) before that point.
+
 ## Equip
 - **Solved (see lobby-tab.md):** `equip_unit("{uuid}", "<slot>")`, uuid with curly braces and slot as a string. Earlier attempts failed only because I left the braces off.
 
