@@ -63,7 +63,7 @@ Key lobbies are tagged `key_lobbies` (CollectionService). Level ids look like `n
 - `unit_spawned(model)`, `start_vote_wave_skip()`, `player_voted_wave_skip(n, total)`, `show_message(text, kind, code)` ("Wave Completed!" with code `WAVE_COMPLETED`).
 - `game_finished({stats={waves_completed, kills, num_waves, time_taken, damage_dealt, victory}, victory, gem_reward, gold_reward, xp_reward, xp_updates{uuid={old_xp,new_xp}}, new_units, new_items, resource_reward, title, first_completion})`. Use this for webhooks and run logs.
 - `buff_off`, `unit_cooldown`: not seen in this run (UNVERIFIED payload).
-- Wave skip voted itself every wave in this run (in-game auto-skip setting or the Nousigi autoexec).
+- Wave skip voted itself every wave in this run (likely the in-game auto-skip setting; the Nousigi autoexec excludes this account).
 
 ## Client data access
 ```lua

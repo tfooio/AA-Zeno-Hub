@@ -27,6 +27,7 @@ Unattended matches: auto vote start, auto wave skip, replay / next / lobby after
 - Lobby fallback after a call that does not teleport (needs a case where Replay is refused).
 - `vote_start` on a mode that does not auto-start (raid/infinite).
 - Anti-AFK actually prevents the 20 min kick (not waited out).
+- 11:31:22: left Act 2 to the lobby 42 s after load with no `game_finished` or finish log line. Not from this hub or Nousigi (excludes this account by username). Cause unknown; watch for it.
 
 ## Open questions
 - Stop after N runs / on a goal: belongs to Farm Goals, not here.

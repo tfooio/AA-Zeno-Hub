@@ -24,7 +24,6 @@ Skeleton every feature builds on: loader, folders, log, per-account config, even
 - Match start sits in "Vote start" (0/1) on Namek Act 1 when the hub does nothing: money and wave read 0 until it starts.
 
 ## UNVERIFIED
-- Behaviour with the Nousigi autoexec active (was active during these tests; no visible conflict).
 - Obsidian `main` updates may break the UI (not pinned).
 
 ## Open questions
