@@ -9,7 +9,7 @@ local env = getgenv()
 local cfg = Core.config.auto or {}
 Core.config.auto = cfg
 cfg.finish = nil -- replaced by the next/replay/lobby toggles
-local defaults = { vote_start = false, wave_skip = false, next = false, replay = false, lobby = false, finish_delay = 3, anti_afk = true }
+local defaults = { vote_start = false, wave_skip = false, skip_stop = 0, skip_types = {}, next = false, replay = false, lobby = false, finish_delay = 3, anti_afk = true }
 for k, v in defaults do if cfg[k] == nil then cfg[k] = v end end
 
 local function alive() return env.ZenoHub == Hub end
@@ -28,7 +28,9 @@ if Tabs then
     local play = Tabs.Game:AddLeftGroupbox("Gameplay", "gamepad-2")
     play:AddToggle("AutoVoteStart", { Text = "Auto Vote Start", Default = cfg.vote_start, Callback = set("vote_start") })
     local skip = Tabs.Game:AddLeftGroupbox("Auto Skip Wave", "fast-forward")
-    skip:AddToggle("AutoWaveSkip", { Text = "Auto Skip Wave", Default = cfg.wave_skip, Callback = set("wave_skip") })
+    skip:AddToggle("AutoWaveSkip", { Text = "Auto Skip Wave", Tooltip = "Turns on the game's own Auto Skip Wave setting and votes skip.", Default = cfg.wave_skip, Callback = set("wave_skip") })
+    skip:AddSlider("AutoSkipStop", { Text = "Stop Skip at Wave", Tooltip = "Turn Auto Skip off from this wave on. 0 = never stop. Only in the stage types below.", Default = cfg.skip_stop, Min = 0, Max = 100, Rounding = 0, Callback = set("skip_stop") })
+    skip:AddDropdown("AutoSkipTypes", { Text = "Select Stage Type", Tooltip = "Where Stop Skip at Wave applies; other types keep skipping.", Values = Game.STAGE_TYPES, Multi = true, Default = Core.keys(cfg.skip_types), Callback = set("skip_types") })
     local fin = Tabs.Game:AddRightGroupbox("Game Finished", "flag")
     fin:AddLabel("Tries the first available of Next, Replay, Lobby.", true)
     fin:AddToggle("AutoNext", { Text = "Auto Next", Default = cfg.next, Callback = set("next") })
@@ -100,8 +102,33 @@ table.insert(Hub.connections, s2c:WaitForChild("game_finished").OnClientEvent:Co
     end)
 end))
 
+-- Auto Skip: the game's own setting does the voting (it kept voting with our votes off), so the stop wave
+-- turns that setting off for the rest of the match; it is turned back on at the next match load.
+local stageType = Game.stage(Game.loader().LevelData)
+local function skipStopped()
+    return cfg.skip_stop > 0 and stageType and cfg.skip_types[stageType] and workspace._wave_num.Value >= cfg.skip_stop
+end
+-- The profile is not readable in a match, so remember what this match already sent.
+local sentSkip
+local function setGameSkip(on)
+    if sentSkip == on then return end
+    sentSkip = on
+    -- Right after the match loads the server has no profile yet and errors; retry for up to 30 s.
+    for _ = 1, 15 do
+        if not alive() or sentSkip ~= on then return end
+        if pcall(Game.invoke, "toggle_setting", "autoskip_waves", on) then
+            return Core.log("auto skip setting", on, "wave", workspace._wave_num.Value)
+        end
+        task.wait(2)
+    end
+    Core.log("ERROR auto skip setting not accepted", on)
+end
+if cfg.wave_skip and not skipStopped() then task.spawn(setGameSkip, true) end
+table.insert(Hub.connections, workspace:WaitForChild("_wave_num").Changed:Connect(function()
+    if cfg.wave_skip and skipStopped() then setGameSkip(false) end
+end))
 table.insert(Hub.connections, s2c:WaitForChild("start_vote_wave_skip").OnClientEvent:Connect(function()
-    if cfg.wave_skip then call("vote_wave_skip") end
+    if cfg.wave_skip and not skipStopped() then call("vote_wave_skip") end
 end))
 
 -- Vote start: story auto-starts; other modes wait in "Vote start" until someone votes.

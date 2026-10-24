@@ -70,4 +70,7 @@ if not ok then Hub.Core.log("ERROR macro:", err) end
 ok, err = xpcall(function() Hub.Joiner = Hub.require("joiner") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR joiner:", err) end
 
+ok, err = xpcall(function() Hub.Gameplay = Hub.require("gameplay") end, debug.traceback)
+if not ok then Hub.Core.log("ERROR gameplay:", err) end
+
 return Hub

@@ -126,7 +126,9 @@ function modes.world()
     end
     if not lv or not unlocked(lv) then return nil, "locked" end
     local diff = "Normal"
-    if w.hard then
+    -- Infinite is Hard only (the game's picker hides Normal for it; Normal is refused).
+    if (Levels[lv] and Levels[lv].infinite) or lv:find("_infinite$") then diff = "Hard"
+    elseif w.hard then
         local pd = Game.profile()
         local ok, res = pcall(prog().check_if_unlocked_difficulty, pd and pd.level_data, lv, "Hard")
         if ok and res then diff = "Hard" end
@@ -250,7 +252,7 @@ if Tabs then
     local REWARDS = { "StarFruit", "StarFruitGreen", "StarFruitRed", "StarFruitPink", "StarFruitBlue", "StarFruitEpic", "star_remnant" }
     local chal = T:AddRightGroupbox("Challenge Joiner", "trophy")
     chal:AddToggle("JoinChallenge", { Text = "Auto Join Challenge", Default = cfg.challenge.enable, Callback = set(cfg.challenge, "enable") })
-    chal:AddDropdown("JoinChallengeReward", { Text = "Select Reward", Tooltip = "Join only if the current challenge gives one of these. None selected = any. StarFruitEpic = Rainbow.", Values = REWARDS, Multi = true, Default = cfg.challenge.rewards, Callback = multi(cfg.challenge, "rewards") })
+    chal:AddDropdown("JoinChallengeReward", { Text = "Select Reward", Tooltip = "Join only if the current challenge gives one of these. None selected = any. StarFruitEpic = Rainbow.", Values = REWARDS, Multi = true, Default = Core.keys(cfg.challenge.rewards), Callback = multi(cfg.challenge, "rewards") })
 
     local mansion = T:AddRightGroupbox("Infinity Mansion Joiner", "castle")
     mansion:AddToggle("JoinMansion", { Text = "Auto Join Infinity Mansion", Tooltip = "Starts the highest room reached.", Default = cfg.mansion.enable, Callback = set(cfg.mansion, "enable") })

@@ -143,22 +143,10 @@ local SECTIONS = {
 cfg.stage = cfg.stage or {}
 for _, sec in SECTIONS do cfg.stage[sec.mode] = cfg.stage[sec.mode] or {} end
 
--- Mode + map of a match from its LevelData (fields verified in story, challenge and mansion matches).
+-- Mode + map of a match (Game.stage); Infinite story stages use the Story section.
 local function stageOf(ld)
-    if not ld then return end
-    local w = ld.world and Worlds[ld.world]
-    local map = (w and w.name) or (Maps[ld.map or ""] and Maps[ld.map].name) or ld._location_name
-    local mode
-    if ld.id == "__DAILY_CHALLENGE" then mode = "Daily Challenge"
-    elseif ld._gamemode == "infinite_tower" then mode = "Infinity Mansion"
-    elseif ld._gamemode == "challenge" then mode = "Challenge"
-    elseif w and w.legend_stage then mode = "Legend"
-    elseif w and w.raid_world then mode = "Raid"
-    elseif w then mode = "Story" end
-    if ld.id == "__DAILY_CHALLENGE" or ld._gamemode == "infinite_tower" then
-        map = (Maps[ld.map or ""] and Maps[ld.map].name) or ld._location_name or map
-    end
-    return mode, map
+    local mode, map = Game.stage(ld)
+    return mode == "Infinite" and "Story" or mode, map
 end
 Macro.stageOf = stageOf
 
@@ -316,12 +304,19 @@ function actions.spawn_unit(s, run)
     local h = run.hotbar[s.id or ""] or run.hotbar[s.unit or ""]
     if not h then return "skip", "unit not on hotbar" end
     if not s.cf then return "skip", "no Pos" end
+    -- Already standing there (hub reloaded or started mid-match): take it over instead of placing again.
+    local here = unitAt(s.cf, 1.5, h.id)
+    if here and not table.find(run.taken, here) then
+        table.insert(run.taken, here)
+        if s.key then run.keys[s.key] = here end
+        return "ok"
+    end
     if not waitMoney(h.def.cost * costScale(), run) then return "fail" end
     if Game.invoke("spawn_unit", h.uuid, s.cf) ~= true then return "fail" end
     if s.key then
         for _ = 1, 10 do
             local u = unitAt(s.cf, 0.5, h.id)
-            if u then run.keys[s.key] = u break end
+            if u then run.keys[s.key] = u table.insert(run.taken, u) break end
             task.wait(0.1)
         end
     end
@@ -386,7 +381,7 @@ function Macro.start()
     if not name then status("wait", ("no macro for %s, %s"):format(tostring(mode), tostring(map))) return end
     runId += 1
     local myId = runId
-    local run = { keys = {}, dead = {}, auto = {}, live = function() return alive() and cfg.play and runId == myId end }
+    local run = { keys = {}, dead = {}, auto = {}, taken = {}, live = function() return alive() and cfg.play and runId == myId end }
     task.spawn(function()
         local ok, steps = pcall(Macro.load, name)
         if not ok then Core.log("ERROR macro load", name, steps) status("wait", "cannot read " .. name) return end

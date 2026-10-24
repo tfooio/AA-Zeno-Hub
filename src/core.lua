@@ -57,4 +57,11 @@ function Core.emit(name, ...)
     end
 end
 
+-- Keys of a set ({name = true}) as a list: multi-select dropdowns store sets but take a list as Default.
+function Core.keys(set)
+    local out = {}
+    for k, v in set or {} do if v then table.insert(out, k) end end
+    return out
+end
+
 return Core

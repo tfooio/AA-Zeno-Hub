@@ -1,7 +1,16 @@
 # Game tab (roadmap #9, #10)
 
 ## Status
-Partly observed in Nousigi, 2026-10-23. Nothing built. Auto Sell / Auto Sell Farm and Auto Modifier were NOT tested.
+Built 2026-10-23 (`src/match.lua`, `src/gameplay.lua`): Auto Skip Wave stop + stage types, Auto Sell Unit / Farm, Auto Leave, Performance, Auto Modifier. Abilities (#10), Unit Statistics and Manual Modified Features not built.
+
+## Built (ours)
+- Stage types (`Game.STAGE_TYPES`, `Game.stage(LevelData)`): Story, Infinite, Legend, Raid, Infinity Mansion, Challenge, Daily Challenge, Portal, Assassin Contract, Dungeon Run. Verified: Story, Infinite (id `<world>_infinite`), Legend, Raid, Challenge (`_gamemode = "challenge"`), Daily (`id = "__DAILY_CHALLENGE"`), Mansion (`_gamemode = "infinite_tower"`). Portal / Contract / Dungeon Run come from LevelData flags, UNVERIFIED.
+- Auto Skip Wave: at match load sends `toggle_setting("autoskip_waves", true)` (the game's own setting does the voting); from Stop Skip at Wave on (selected stage types only) sends `false` once. Server errors in the first seconds of a match ("index nil with 'profile_data'"), so it retries for 30 s. The client profile copy only refreshes on teleport; "off" shows as the key missing.
+- Auto Sell Unit / Auto Sell Farm (`Core.config.game`): once per match when `_wave_num >= wave` (0 = `_is_last_wave`); our units, skipping `Units[id].unsellable`; Farm = `Units[id].farm_amount > 0`. Stage types: none selected = all. Verified: 12 units sold at the wave; farm sold 0 (Bulby is unsellable).
+- Auto Leave: at the wave (after that wave's sales) saves config and calls `teleport_back_to_lobby`. Verified.
+- Performance: Delete Map unparents `workspace._map` children except `obstacles` (placement raycasts onto `_terrain`; `_road`, `_BASES` untouched) and restores them. Boost FPS: shadows off, PostEffects off, SmoothPlastic, no CastShadow, emitters/trails/beams off, decals hidden, also for new descendants; every change remembered and restored. Black Screen: `Set3dRenderingEnabled(false)` + a black ScreenGui (DisplayOrder -100) under the HUD; right-click flips it. With 3D off, a GUI hidden later leaves a stale image (Roblox). All restored on unload. Verified.
+- Auto Modifier: `show_roguelike_options` gives `{[slot] = {title, effects}}`; the game's Confirm sends `select_roguelike_option(slot)`. We pick the lowest rank under its per-run cap (41 cards, Nousigi's default order, sliders for rank and cap). Every offer is appended to `Dataoguelike_offers.log`.
+- Macro playback adopts a unit already standing at a spawn step's Pos (hub reload mid-match), verified.
 
 ## Abilities (observed, Namek Act 1, live)
 - **Normal Auto Ability** sends `use_active_attack(unitModel)` (from the executor) as soon as an equipped unit's ability is ready. One Erwin recast every **~62.4 s** (86.06 - 23.73 = 62.3 s; 148.53 - 86.06 = 62.5 s). **Correction:** that Erwin's real cooldown is `_stats.active_attack_cooldown` = 62.27 s because the user's Erwin has a **+SPA% curse** (used on purpose so the in-game auto ability alone can keep the 4-Erwin cycle going), so Normal Auto Ability has almost no lag. Read the cooldown per unit from `_stats.active_attack_cooldown`; never assume 60 s. `_stats.last_active_cast` changes at each cast.

@@ -17,14 +17,14 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 | # | Feature (chat) | Covers checklist tabs | Status |
 |---|---|---|---|
 | 1 | Core + UI shell | — | done |
-| 2 | Match flow | Game: Game Finished (Next/Replay/Lobby), Auto Vote Start, Auto Skip Wave | done (Stop Skip at Wave and Stage Type select still open) |
+| 2 | Match flow | Game: Game Finished (Next/Replay/Lobby), Auto Vote Start, Auto Skip Wave | done |
 | 3 | Run log | — | done |
 | 4 | Webhook | Webhook | done for game finished; other events below |
 | 5 | Macro player + status bar | Macro: Play Macro, retry limit, ignore timing | done |
 | 6 | Macro recorder + manager | Macro: Manage, Importer/Exporter, Record, equip units | Manage + Record done; Importer/Exporter, equip units planned |
 | 7 | UI restructure to Nousigi tabs | all tabs | done (tabs; sections come with each feature) |
 | 8 | Joiners: world, legend, raid, mansion, challenge, daily | Joiner | done (no matchmaking, no Teleport Lobby new Challenge) |
-| 9 | Game tab: sell, leave, modifier, performance | Game | planned |
+| 9 | Game tab: sell, leave, modifier, performance | Game | done (Unit Statistics, Manual Modified not built) |
 | 10 | Auto Erwin / Wendy / Elfy + Smart Auto Ability | Game: Abilities | in design |
 | 11 | Auto Play (no macro) | Auto Play | planned |
 | 12 | Lobby tab: claimers, shop, summons, inventory | Lobby | planned |
