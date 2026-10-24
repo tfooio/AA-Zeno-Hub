@@ -9,7 +9,9 @@ Built 2026-10-23 (`src/match.lua`, `src/gameplay.lua`): Auto Skip Wave stop + st
 - Auto Sell Unit / Auto Sell Farm (`Core.config.game`): once per match when `_wave_num >= wave` (0 = `_is_last_wave`); our units, skipping `Units[id].unsellable`; Farm = `Units[id].farm_amount > 0`. Stage types: none selected = all. Verified: 12 units sold at the wave; farm sold 0 (Bulby is unsellable).
 - Auto Leave: at the wave (after that wave's sales) saves config and calls `teleport_back_to_lobby`. Verified.
 - Performance: Delete Map unparents `workspace._map` children except `obstacles` (placement raycasts onto `_terrain`; `_road`, `_BASES` untouched) and restores them. Boost FPS: shadows off, PostEffects off, SmoothPlastic, no CastShadow, emitters/trails/beams off, decals hidden, also for new descendants; every change remembered and restored. Black Screen: `Set3dRenderingEnabled(false)` + a black ScreenGui (DisplayOrder -100) under the HUD; right-click flips it. With 3D off, a GUI hidden later leaves a stale image (Roblox). All restored on unload. Verified.
-- Auto Modifier: `show_roguelike_options` gives `{[slot] = {title, effects}}`; the game's Confirm sends `select_roguelike_option(slot)`. We pick the lowest rank under its per-run cap (41 cards, Nousigi's default order, sliders for rank and cap). Every offer is appended to `Dataoguelike_offers.log`.
+- Auto Modifier: `show_roguelike_options` gives `{[slot] = {title, effects}}`; the game's Confirm sends `select_roguelike_option(slot)`. We pick the lowest rank under its per-run cap (41 cards, Nousigi's default order, sliders for rank and cap). Every offer is appended to `Data/roguelike_offers.log`.
+  - Verified 2026-10-23 in the **April event** (`april2_event`, `_gamemode = "raid"`, no world, Future City; stage type "Event"); not offered in Infinite. Offers start at wave 5; titles have no "+ " prefix. Offer `{1: Resistant Enemies I, 2: Yen I, 3: Range I}` picked Yen I (rank 1); two picks went through.
+  - Cards outside Nousigi's list exist (`Resistant Enemies I`) and rank below all listed ones. UNVERIFIED: the full card list (the offer log collects names).
 - Macro playback adopts a unit already standing at a spawn step's Pos (hub reload mid-match), verified.
 
 ## Abilities (observed, Namek Act 1, live)
@@ -37,7 +39,7 @@ Built 2026-10-23 (`src/match.lua`, `src/gameplay.lua`): Auto Skip Wave stop + st
 Auto Leave `{Enable, Wave}`; Auto Vote Start; Auto Skip Wave `{Enable, Stop at Wave, Stage Type{11 stage types}}`; Auto Sell Unit / Auto Sell Farm `{Enable, Wave, Stage Type}`; Auto Modifier `{Enable, Prioritize{card: rank}}` (about 40 cards). Stage types: Challenge, Portal, Legend, Infinity Mansion, Daily Challenge, Infinite, Event, Assassin Contract, Raid, Dungeon Run, Story.
 
 ## UNVERIFIED
-Auto Leave behavior (the stage ended before my test), Auto Sell, Auto Modifier, buff duration and exact buff values, how Smart handles fewer than 4 copies.
+Buff duration and exact buff values, how Smart handles fewer than 4 copies.
 
 ## Files touched
 None. Probe helpers in `workspace\Zeno Hub\` (not in repo).
