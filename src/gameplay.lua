@@ -214,7 +214,9 @@ table.insert(Hub.connections, game:GetService("ReplicatedStorage").endpoints.ser
     end
     local titles = {}
     for slot, v in options or {} do titles[tostring(slot)] = cardOf(v.title) end
-    pcall(appendfile, Core.paths.data .. "/roguelike_offers.log", game:GetService("HttpService"):JSONEncode({ wave = waveVal.Value, n = args.n, titles = titles }) .. "\n")
+    local logPath = Core.paths.data .. "/roguelike_offers.log"
+    local line = game:GetService("HttpService"):JSONEncode({ wave = waveVal.Value, n = args.n, titles = titles }) .. "\n"
+    pcall(function() if isfile(logPath) then appendfile(logPath, line) else writefile(logPath, line) end end) -- appendfile fails on a missing file
     if not (cfg.modifier.enable and options) then return end
     local best, bestRank
     for slot, v in options do
