@@ -73,4 +73,7 @@ if not ok then Hub.Core.log("ERROR joiner:", err) end
 ok, err = xpcall(function() Hub.Gameplay = Hub.require("gameplay") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR gameplay:", err) end
 
+ok, err = xpcall(function() Hub.Abilities = Hub.require("abilities") end, debug.traceback)
+if not ok then Hub.Core.log("ERROR abilities:", err) end
+
 return Hub

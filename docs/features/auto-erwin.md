@@ -1,6 +1,13 @@
 # Auto Erwin / Wendy / Elfy director
 
-Status: in design (nothing built). Rules and numbers: see `../game-rules.md` (buff units).
+Status: built 2026-10-23 in `src/abilities.lua` (Smart Auto Ability rule "Buff chain"), verified live for Erwin: 100% buff on 4 Commanders once the chain runs. Rules and numbers: see `../game-rules.md` (buff units).
+
+## Built
+- Waits for 4 copies (no casts before: early base casts lock targets on a weak buff; user rule). More than 4: only 4 cast.
+- On forming, slots 0 / 2 / 30 / 32 s go to the copies in the order they become ready; start = earliest time every copy is ready for its slot (otherwise, with period = cooldown, a late copy stays late forever). Next cycle = first cast + max(60, max cooldown of the 4). Polling 0.25 s.
+- Copies share model name and `_stats.uuid` (one owned unit); `_SPAWN_UNIT_UUID` attribute identifies a placement, so a sold + replaced copy re-forms the chain.
+- Live 2026-10-23 (Namek Act 1, `rec_test_noab`): chain formed at wave 6, "starts in 27.5 s"; casts 95.3 / 97.3 / 125.2 / 127.5, then 155.4 / 157.4 / 185.8 / 187.8, 215.5 / 217.7. Buffed samples on the 4 Commanders: 80/80 per 5 s from 131 s on (75% during the 30 s ramp).
+- Macro playback skips recorded ability / auto-toggle steps of units Smart handles.
 
 ## Goal
 Automate buff casting so DPS units hold close to 100% buff, with or without a macro, for Erwin (physical), Wendy and Elfy (magic). Each type is an isolated chain with its own planner.

@@ -1,7 +1,13 @@
 # Game tab (roadmap #9, #10)
 
 ## Status
-Built 2026-10-23 (`src/match.lua`, `src/gameplay.lua`): Auto Skip Wave stop + stage types, Auto Sell Unit / Farm, Auto Leave, Performance, Auto Modifier. Abilities (#10), Unit Statistics and Manual Modified Features not built.
+Built 2026-10-23 (`src/match.lua`, `src/gameplay.lua`): Auto Skip Wave stop + stage types, Auto Sell Unit / Farm, Auto Leave, Performance, Auto Modifier. Abilities built (`src/abilities.lua`, see Abilities (ours) below). Unit Statistics and Manual Modified Features not built.
+
+## Abilities (ours)
+- Smart Auto Ability: one rule per equipped unit (dropdowns), defaults erwin / wendy / leafa_evolved = Buff chain, homura_evolved = Rotation (spaced), rukia_bankai_evolved = Meter rotation, others = Enemy in range; Boss in range uses `LevelData.boss`. Normal Auto Ability casts ready units Smart does not handle.
+- Only hotbar unit ids are cast: Erwin's summoned `aot_generic` scouts carry an active_attack stat and casting them failed ~2/s (406 refused calls in one match). A refused cast blocks that unit for 5 s.
+- Elfy and Shadowgirl get their ability from `shared_setup_script`: not in Units data, only on the placed unit's `_stats`.
+- Rotation (spaced): turns every max(cooldown / copies, Min gap) while an enemy is in range; Min gap default 12 s (4 s timestop + `Buffs.stun.buff_cooldown` 8 s; `freeze` is 10 s). Which buff Shadowgirl's timestop applies: UNVERIFIED.
 
 ## Built (ours)
 - Stage types (`Game.STAGE_TYPES`, `Game.stage(LevelData)`): Story, Infinite, Legend, Raid, Infinity Mansion, Challenge, Daily Challenge, Portal, Assassin Contract, Dungeon Run. Verified: Story, Infinite (id `<world>_infinite`), Legend, Raid, Challenge (`_gamemode = "challenge"`), Daily (`id = "__DAILY_CHALLENGE"`), Mansion (`_gamemode = "infinite_tower"`). Portal / Contract / Dungeon Run come from LevelData flags, UNVERIFIED.

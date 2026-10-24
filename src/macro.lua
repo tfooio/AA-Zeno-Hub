@@ -348,9 +348,9 @@ function actions.set_target(s, run)
     return u._stats.priority.Value == s.priority and "ok" or "fail"
 end
 function actions.use_ability(s, run)
-    -- shortcut: Auto Erwin (#8) does not exist yet; once it does, skip ability steps for its units here.
     local u = target(s, run)
     if not u then return "fail", "no unit at Pos" end
+    if Hub.Abilities and Hub.Abilities.handles(u) then return "ok" end -- Smart Auto Ability casts this unit
     -- Like money, a cooldown is a wait, not a failure. last_active_cast is on the tick() clock (verified).
     local st = u._stats
     local last, cd = st:FindFirstChild("last_active_cast"), st:FindFirstChild("active_attack_cooldown")
@@ -364,6 +364,7 @@ end
 function actions.toggle_auto_ability(s, run)
     local u = target(s, run)
     if not u then return "fail", "no unit at Pos" end
+    if Hub.Abilities and Hub.Abilities.handles(u) then return "ok" end -- Smart Auto Ability casts this unit
     run.auto[u] = s.value == true or nil
     return "ok"
 end

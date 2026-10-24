@@ -25,7 +25,7 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 | 7 | UI restructure to Nousigi tabs | all tabs | done (tabs; sections come with each feature) |
 | 8 | Joiners: world, legend, raid, mansion, challenge, daily | Joiner | done (no matchmaking, no Teleport Lobby new Challenge) |
 | 9 | Game tab: sell, leave, modifier, performance | Game | done (Unit Statistics, Manual Modified not built) |
-| 10 | Auto Erwin / Wendy / Elfy + Smart Auto Ability | Game: Abilities | in design |
+| 10 | Auto Erwin / Wendy / Elfy + Smart Auto Ability | Game: Abilities | done for Erwin chain; Shadowgirl rotation untested |
 | 11 | Auto Play (no macro) | Auto Play | planned |
 | 12 | Lobby tab: claimers, shop, summons, inventory | Lobby | planned |
 | 13 | Dungeon + Dungeon Run + Assassin Contract + Portal joiners | Joiner | planned |
