@@ -14,7 +14,9 @@ local LOBBY_PLACE = 8304191830
 local env = getgenv()
 if env.ZenoHub and env.ZenoHub.unload then pcall(env.ZenoHub.unload) end
 
-local DEV = isfile(DEV_DIR .. "loader.lua")
+-- getgenv().ZenoForceHosted = true before running makes a machine that has Dev files load the hosted build
+-- (how the friend's setup is tested without moving the Dev folder).
+local DEV = not env.ZenoForceHosted and isfile(DEV_DIR .. "loader.lua")
 assert(DEV or BASE_URL, "Zeno Hub: no dev files and no BASE_URL")
 
 local Hub = {
