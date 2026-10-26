@@ -3,24 +3,43 @@
 local Hub = ...
 local Core, Game = Hub.Core, Hub.Game
 local LP = game:GetService("Players").LocalPlayer
+local CS = game:GetService("CollectionService")
+local HttpService = game:GetService("HttpService")
 local env = getgenv()
 
 local function six(f) local t = {} for i = 1, 6 do t[i] = f(i) end return t end
 local cfg = Core.config.autoplay or {}
 Core.config.autoplay = cfg
+local METHODS = { "Smart (best value per yen)", "Hotbar left to right (until Max)", "Customize order (Upgrade Order)", "Round robin (lowest level first)" }
+local KINDS = { "Path (auto)", "Middle Position" }
+local PRIOS = { "Game default", "first", "last", "strongest", "weakest", "closest", "farthest" }
 local defaults = {
-    enable = false, upgrade = false, upgrade_place = false, focus_farm = false,
+    enable = false, upgrade = false, upgrade_place = false, focus_farm = false, opening = true,
     order = six(function(i) return i end), wave = six(function() return 0 end), limit = six(function() return 0 end),
     ulimit = six(function() return 0 end), uorder = six(function(i) return i end),
-    method = "Hotbar left to right (until Max)",
-    distance = 50, hill = 50, margin = 0.3, threshold = 0,
+    method = METHODS[1], priority = PRIOS[1], boss_priority = PRIOS[1], mode_preset = {},
+    distance = 50, spread = 25, hill = 50, margin = 0.3, threshold = 0,
     kind = {}, mid = {}, slotpos = {}, -- per stage key
+    learned = {}, use_learned = true, -- per map: learned[map][slot] = { {x, y, z}, ... }
 }
 for k, v in defaults do if cfg[k] == nil then cfg[k] = v end end
+-- v2: the default upgrade method became Smart; the old default was never a deliberate choice.
+if (cfg.version or 1) < 2 then
+    if cfg.method == METHODS[2] then cfg.method = METHODS[1] end
+    cfg.version = 2
+    Core.save_config()
+end
 
 local AutoPlay = {}
-local METHODS = { "Hotbar left to right (until Max)", "Customize order (Upgrade Order)", "Round robin (lowest level first)" }
-local KINDS = { "Path (auto)", "Middle Position" }
+-- Preset: option values applied together (the UI controls are moved so they show it).
+local PRESETS = {
+    ["Custom"] = false,
+    ["Balanced"] = { opening = true, focus_farm = false, upgrade = true, method = METHODS[1], spread = 25 },
+    ["Farm first (long runs)"] = { opening = true, focus_farm = true, upgrade = true, method = METHODS[1], spread = 25 },
+    ["Max damage (short stages)"] = { opening = false, focus_farm = false, upgrade = true, method = METHODS[1], spread = 15 },
+}
+local PRESET_NAMES
+PRESET_NAMES = { "Custom", "Balanced", "Farm first (long runs)", "Max damage (short stages)" }
 local function alive() return env.ZenoHub == Hub end
 
 -- LevelData is set a moment after the match loads.
@@ -35,6 +54,12 @@ local function stageKey()
     local mode, map = Game.stage(level)
     return ("%s | %s | %s"):format(tostring(mode), tostring(map), tostring(level._difficulty))
 end
+-- Map coordinates are the same in every mode that uses a map (raid and dungeon room: same spots), so learned data is per map.
+local function mapKey()
+    if not level then return "-" end
+    local _, map = Game.stage(level)
+    return tostring(level.map or map)
+end
 
 local function setPos(tbl, key, slot, v)
     tbl[key] = tbl[key] or {}
@@ -42,7 +67,7 @@ local function setPos(tbl, key, slot, v)
     Core.save_config()
 end
 
--- UI
+------------------------------------------------------------------ UI
 local Tabs = Hub.UI and Hub.UI.Tabs
 local ui = {}
 local function standing()
@@ -52,7 +77,7 @@ end
 local function posText(p) return p and ("%.0f, %.0f, %.0f"):format(p[1], p[2], p[3]) or "none" end
 if Tabs then
     local lib = Hub.UI.Library
-    local function set(key) return function(v) cfg[key] = v Core.save_config() end end
+    local function set(key, after) return function(v) cfg[key] = v Core.save_config() if after then after(v) end end end
     local function perSlot(box, field, title, min, max)
         for i = 1, 6 do
             box:AddSlider(("AP_%s%d"):format(field, i), { Text = ("%s for Slot %d"):format(title, i), Default = cfg[field][i], Min = min, Max = max, Rounding = 0,
@@ -65,7 +90,24 @@ if Tabs then
         set("enable")(v)
         if v and AutoPlay.start then AutoPlay.start() end
     end })
+    ui.preset = main:AddDropdown("AP_Preset", { Text = "Preset", Tooltip = "Sets Smart Opening, Focus on Farm, Auto Upgrade, Upgrade Method and Path Spread together. The choice is remembered for this stage type.", Values = PRESET_NAMES, Default = PRESET_NAMES[1], Callback = function(v)
+        if AutoPlay.applyPreset then AutoPlay.applyPreset(v, true) end
+    end })
+    main:AddToggle("AutoPlayOpening", { Text = "Smart Opening", Tooltip = "While the first wanted unit is not affordable: place farm units first, and other units when the wait is long.", Default = cfg.opening, Callback = set("opening") })
+    main:AddToggle("AutoPlayLearn", { Text = "Learn Placements", Tooltip = "Place your own units by hand; the spots are saved for this map (replaces what was learned before) and used by Auto Play.", Default = false, Callback = function(v)
+        if AutoPlay.learn then AutoPlay.learn(v) elseif v then lib:Notify("Learn inside a match") end
+    end })
+    main:AddToggle("AutoPlayUseLearned", { Text = "Use Learned Placements", Tooltip = "Place at the learned spots of this map first, the automatic spots otherwise.", Default = cfg.use_learned, Callback = set("use_learned") })
+    main:AddButton({ Text = "Forget Learned (this map)", DoubleClick = true, Func = function()
+        cfg.learned[mapKey()] = nil
+        Core.save_config()
+        lib:Notify("Forgot learned placements of " .. mapKey())
+    end })
+    main:AddToggle("AutoPlayShowPlan", { Text = "Show Plan", Tooltip = "Draws the spots Auto Play would use for the units still to place (numbers are hotbar slots).", Default = false, Callback = function(v)
+        if AutoPlay.showPlan then AutoPlay.showPlan(v) elseif v then lib:Notify("Show Plan works inside a match") end
+    end })
     ui.status = main:AddLabel("Status: -", true)
+    ui.slots = main:AddLabel("Slots: -", true)
 
     local pm = Tabs.AutoPlay:AddLeftGroupbox("Placement Manage", "layout-grid")
     pm:AddLabel("Place Order: lower numbers first, equal ones follow hotbar order.", true)
@@ -78,6 +120,7 @@ if Tabs then
     local pos = Tabs.AutoPlay:AddRightGroupbox("Position Manage", "map-pin")
     ui.stage = pos:AddLabel("Stage: join a match", true)
     pos:AddSlider("AP_Distance", { Text = "Distance Percentage", Tooltip = "How far along the enemy path to center the units: 0 = enemy spawn, 100 = your base.", Default = cfg.distance, Min = 0, Max = 100, Rounding = 0, Suffix = "%", Callback = set("distance") })
+    pos:AddSlider("AP_Spread", { Text = "Path Spread", Tooltip = "How much path around that point the units try to cover. Small = stacked on one point, large = spread along the route.", Default = cfg.spread, Min = 5, Max = 100, Rounding = 0, Suffix = "%", Callback = set("spread") })
     pos:AddSlider("AP_Hill", { Text = "Hill Percentage", Tooltip = "Share of hybrid units placed on hills (hill-only units always use hills, ground units ground). Ground = the rest.", Default = cfg.hill, Min = 0, Max = 100, Rounding = 0, Suffix = "%", Callback = set("hill") })
     ui.kind = pos:AddDropdown("AP_Kind", { Text = "Placement Type for This Stage", Values = KINDS, Default = KINDS[1], Callback = function(v)
         cfg.kind[stageKey()] = v ~= KINDS[1] and v or nil
@@ -111,12 +154,14 @@ if Tabs then
     local map = Tabs.AutoPlay:AddRightGroupbox("Map Config", "ruler")
     map:AddSlider("AP_Gap", { Text = "Place Gap", Tooltip = "Extra studs left between two unit hitboxes (the game only needs them not to touch).", Default = cfg.margin, Min = 0, Max = 6, Rounding = 1, Callback = set("margin") })
     map:AddSlider("AP_Threshold", { Text = "Distance Threshold", Tooltip = "Search radius around the center in studs. 0 = automatic (unit range).", Default = cfg.threshold, Min = 0, Max = 60, Rounding = 0, Callback = set("threshold") })
+    map:AddDropdown("AP_BossPriority", { Text = "Boss Target Priority", Tooltip = "Used while the stage's boss (LevelData.boss) is alive; Game default = no switch.", Values = PRIOS, Default = cfg.boss_priority, Callback = set("boss_priority") })
+    map:AddDropdown("AP_Priority", { Text = "Target Priority", Tooltip = "Set on every attacking unit Auto Play places. Game default leaves it alone.", Values = PRIOS, Default = cfg.priority, Callback = set("priority") })
 
     local up = Tabs.AutoPlay:AddLeftGroupbox("Auto Upgrade", "arrow-up")
     up:AddToggle("AutoPlayUpgrade", { Text = "Auto Upgrade", Tooltip = "Upgrades placed units while Auto Play is enabled.", Default = cfg.upgrade, Callback = set("upgrade") })
     up:AddToggle("AutoPlayUpgradePlace", { Text = "Upgrade and Place", Tooltip = "One upgrade between placements. Off: finish the eligible placements first.", Default = cfg.upgrade_place, Callback = set("upgrade_place") })
     up:AddToggle("AutoPlayFocusFarm", { Text = "Focus on Farm", Tooltip = "Money units are placed and upgraded first.", Default = cfg.focus_farm, Callback = set("focus_farm") })
-    up:AddDropdown("AP_Method", { Text = "Upgrade Method", Values = METHODS, Default = cfg.method, Callback = set("method") })
+    up:AddDropdown("AP_Method", { Text = "Upgrade Method", Tooltip = "Smart ranks upgrades by damage gained per yen; farms by payback time, and none are bought that cannot pay back before the last wave.", Values = METHODS, Default = cfg.method, Callback = set("method") })
     up:AddLabel("Upgrade Limit: 1+ stop at that level, 0 = maximum, -1 = after the other units, -2 = never.", true)
     perSlot(up, "ulimit", "Upgrade Limit", -2, 12)
     up:AddLabel("Upgrade Order (Customize method): lower numbers finish first.", true)
@@ -129,22 +174,56 @@ function AutoPlay.refreshLabels()
     ui.stage:SetText("Stage: " .. key)
     local parts = { "Middle " .. posText(cfg.mid[key]) }
     for slot, p in cfg.slotpos[key] or {} do table.insert(parts, ("Slot %s %s"):format(slot, posText(p))) end
+    local learned = cfg.learned[mapKey()]
+    if learned then
+        local n = 0
+        for _, l in learned do n += #l end
+        table.insert(parts, ("learned %d spots"):format(n))
+    end
     ui.posinfo:SetText("Positions: " .. table.concat(parts, "; "))
     ui.kind:SetValue(cfg.kind[key] or KINDS[1])
 end
 if Tabs then pcall(AutoPlay.refreshLabels) end
 
+-- Moves the UI controls (their callbacks write cfg); `remember` stores the choice for this match's stage type.
+function AutoPlay.applyPreset(name, remember)
+    local p = PRESETS[name]
+    if remember and level then
+        local mode = Game.stage(level)
+        if mode then cfg.mode_preset[mode] = name Core.save_config() end
+    end
+    if not p then return end
+    local lib = Hub.UI and Hub.UI.Library
+    local ctl = { opening = "AutoPlayOpening", focus_farm = "AutoPlayFocusFarm", upgrade = "AutoPlayUpgrade", method = "AP_Method", spread = "AP_Spread" }
+    for key, v in p do
+        cfg[key] = v
+        local c = lib and (lib.Toggles[ctl[key]] or lib.Options[ctl[key]])
+        if c then pcall(c.SetValue, c, v) end
+    end
+    Core.save_config()
+end
+if level then
+    local mode = Game.stage(level)
+    local saved = mode and cfg.mode_preset[mode]
+    if saved and ui.preset then ui.preset:SetValue(saved) end
+end
+
+local lastStatus
 local function status(text)
-    if ui.status then ui.status:SetText("Status: " .. text) end
+    if text ~= lastStatus and ui.status then ui.status:SetText("Status: " .. text) end
+    lastStatus = text
 end
 
 if Hub.mode ~= "match" then return AutoPlay end
 
 ------------------------------------------------------------------ match side
 local defs = Game.data("Units")
+local Traits = Game.data("Traits")
 local STEP = 2 -- studs between sampled path points and between candidate cells
+local counts = { placed = 0, refused_pos = 0, refused_silent = 0, upgrades = 0, learned_cap = 0 }
+local t0 = os.clock()
 
--- Hotbar: slot -> { uuid, id, def }. The GUIService session appears a few seconds after the match loads.
+-- Hotbar: slot -> { uuid, id, def, owned }. The GUIService session appears a few seconds after the match loads.
 local function hotbar()
     local gs = Game.loader().load_client_service(script, "GUIService")
     local col = gs.session.collection.collection_profile_data
@@ -153,18 +232,55 @@ local function hotbar()
         local uuid = col.equipped_units[slot] or col.equipped_units[tostring(slot)]
         local u = uuid and col.owned_units[uuid]
         local d = u and defs[u.unit_id]
-        if d then out[slot] = { uuid = uuid, id = u.unit_id, def = d, traits = u.traits } end
+        if d then out[slot] = { uuid = uuid, id = u.unit_id, def = d, owned = u, traits = u.traits } end
     end
     return out
 end
 
-local function costScale()
+local function modifier(name)
     local m = workspace:FindFirstChild("_DATA") and workspace._DATA:FindFirstChild("LevelModifiers")
-    local v = m and m:FindFirstChild("player_cost_scale")
+    local v = m and m:FindFirstChild(name)
     return v and v.Value or 1
 end
+local function costScale() return modifier("player_cost_scale") end
 
--- Enemy lanes: _BASES.pve.LANES.<n> holds parts spawn, 1..k, final. Resampled every STEP studs.
+local function isFarm(def) return (def.farm_amount or 0) > 0 end
+local function roleOf(def)
+    if isFarm(def) then return "farm" end
+    if def._show_as_buff_unit then return "buffer" end
+    return "dps"
+end
+local function hitR(def) return def.override_hitbox_radius or 1.87 end
+
+-- Range a unit will have once upgraded as far as Auto Upgrade takes it (placement is permanent).
+local function plannedRange(slot, h)
+    local lvl = 0
+    local lim = cfg.ulimit[slot] or 0
+    if cfg.upgrade and lim ~= -2 and h.def.upgrade then
+        lvl = lim > 0 and math.min(lim, #h.def.upgrade) or #h.def.upgrade
+    end
+    local range = h.def.range or 10
+    for l = lvl, 1, -1 do
+        local up = h.def.upgrade[l]
+        if up and up.range then range = up.range break end
+    end
+    local stat = h.owned and h.owned.trait_stats and h.owned.trait_stats.range_stat or 1
+    return range * stat * modifier("player_range_scale")
+end
+
+-- spawn_cap, or 1 when the owned unit has a singular trait ("unique": the server refuses a second copy, verified 2026-10-25).
+local learnedCap = {} -- uuid -> cap the server enforced (a silent refusal while that many stand)
+local function placementCap(h)
+    local cap = h.def.spawn_cap or 1
+    for _, t in h.traits or {} do
+        if Traits[t.trait] and Traits[t.trait].singular then cap = 1 end
+    end
+    return math.min(cap, learnedCap[h.uuid] or math.huge)
+end
+
+------------------------------------------------------------------ path
+-- Enemy lanes: _BASES.pve.LANES.<n> holds parts spawn, 1..k, final. Resampled every STEP studs; prog = 0 at the spawn, 1 at the base.
+local lanes, S = {}, {} -- S: every sample of every lane (+ observed off-lane trail)
 local function loadLanes()
     local out = {}
     local root = workspace:FindFirstChild("_BASES") and workspace._BASES:FindFirstChild("pve")
@@ -183,37 +299,54 @@ local function loadLanes()
         if final then table.insert(pts, final.Position) end
         if #pts >= 2 then
             local samples, total = {}, 0
+            for i = 1, #pts - 1 do total += (pts[i + 1] - pts[i]).Magnitude end
+            local run = 0
             for i = 1, #pts - 1 do
                 local a, b = pts[i], pts[i + 1]
                 local len = (b - a).Magnitude
-                for d = 0, len - 0.01, STEP do table.insert(samples, a:Lerp(b, d / len)) end
-                total += len
+                for d = 0, len - 0.01, STEP do table.insert(samples, { p = a:Lerp(b, d / len), prog = (run + d) / total }) end
+                run += len
             end
-            table.insert(samples, pts[#pts])
-            table.insert(out, { samples = samples, length = total, base = pts[#pts] })
+            table.insert(samples, { p = pts[#pts], prog = 1 })
+            table.insert(out, { samples = samples, length = total, base = pts[#pts], first = pts[1] })
         end
     end
     return out
 end
+local extra = {} -- off-lane enemy trail samples (weight fixed)
+local function rebuildS()
+    S = {}
+    for _, l in lanes do for _, s in l.samples do table.insert(S, s) end end
+    for _, s in extra do table.insert(S, s) end
+end
 
-local lanes, laneAll = {}, {}
+-- Weight of each sample for the current Distance % / Path Spread; recomputed per plan.
+local function weights()
+    local d, sigma = cfg.distance / 100, math.max(cfg.spread / 100, 0.02)
+    local sig = {}
+    for _, s in S do
+        local w = s.fixed or math.exp(-((s.prog - d) / sigma) ^ 2)
+        if w > 0.03 then table.insert(sig, { p = s.p, w = w }) end
+    end
+    return sig
+end
 local function pathPoint(frac) -- point at fraction of the longest lane
     local best
     for _, l in lanes do if not best or l.length > best.length then best = l end end
     if not best then return nil end
-    return best.samples[math.clamp(math.floor(frac * (#best.samples - 1)) + 1, 1, #best.samples)]
+    return best.samples[math.clamp(math.floor(frac * (#best.samples - 1)) + 1, 1, #best.samples)].p
 end
 
--- Placement ground, same rule as the game's PlacementCore.is_valid_raycast_hit: ground, hill or other terrain.
+------------------------------------------------------------------ placement ground and the game's own hitbox check
+-- Raycast ground: same rule as the game's PlacementCore.is_valid_raycast_hit (ground / hill / terrain, first hit).
 local T = workspace:WaitForChild("_terrain")
 local rp = RaycastParams.new()
 rp.FilterType = Enum.RaycastFilterType.Include
 rp.FilterDescendantsInstances = { T }
-local cells = {} -- cache: "ix,iz" -> { pos, cls = "G" | "H" } or false
-local function cell(x, z, y0)
-    local ix, iz = math.floor(x / STEP + 0.5), math.floor(z / STEP + 0.5)
-    local key = ix .. "," .. iz
-    local c = cells[key]
+local cells = {} -- ix * 100003 + iz -> { pos, cls = "G" | "H" } or false
+local function cell(ix, iz, y0)
+    local k = ix * 100003 + iz
+    local c = cells[k]
     if c == nil then
         local r = workspace:Raycast(Vector3.new(ix * STEP, y0 + 80, iz * STEP), Vector3.new(0, -400, 0), rp)
         c = false
@@ -222,11 +355,50 @@ local function cell(x, z, y0)
             if r.Instance:IsDescendantOf(T.ground) then c = { pos = r.Position, cls = "G" }
             elseif hill and r.Instance:IsDescendantOf(hill) then c = { pos = r.Position, cls = "H" } end
         end
-        cells[key] = c
+        cells[k] = c
     end
     return c
 end
 
+-- The game's placement preview asks the unit's hitbox cylinder what it touches (other player hitboxes, _road, _bounds).
+-- We ask the same question with a ghost cylinder; _bounds lives in ReplicatedStorage, so a client-only copy sits in workspace.
+local ghost, ovp
+local function setupGhost()
+    local folder = Instance.new("Folder")
+    folder.Name = "ZenoGhost"
+    local bounds = game.ReplicatedStorage:FindFirstChild("_bounds")
+    local copy
+    if bounds then
+        copy = bounds:Clone()
+        for _, d in copy:GetDescendants() do
+            if d:IsA("BasePart") then d.Anchored, d.CanCollide, d.CanTouch, d.CanQuery, d.Transparency = true, false, false, true, 1 end
+        end
+        copy.Parent = folder
+    end
+    ghost = Instance.new("Part")
+    ghost.Shape, ghost.Anchored, ghost.CanCollide, ghost.CanTouch, ghost.CanQuery, ghost.Transparency = Enum.PartType.Cylinder, true, false, false, false, 1
+    ghost.Parent = folder
+    folder.Parent = workspace
+    table.insert(Hub.connections, { Disconnect = function() folder:Destroy() end })
+    ovp = OverlapParams.new()
+    ovp.FilterType = Enum.RaycastFilterType.Include
+    local list = { workspace:FindFirstChild("_road"), workspace:FindFirstChild("_UNITS"), copy }
+    for i = #list, 1, -1 do if not list[i] then table.remove(list, i) end end
+    ovp.FilterDescendantsInstances = list
+    ovp.MaxParts = 50
+end
+local function touches(pos, r)
+    ghost.Size = Vector3.new(2.66, r * 2, r * 2)
+    ghost.CFrame = CFrame.new(pos + Vector3.new(0, 1.33, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+    local units = workspace:FindFirstChild("_UNITS")
+    for _, part in workspace:GetPartsInPart(ghost, ovp) do
+        if not (units and part:IsDescendantOf(units)) then return part end -- _road or _bounds
+        if part.Name == "_hitbox" and part.Parent and CS:HasTag(part.Parent, "player_units") then return part end -- another player's unit
+    end
+end
+AutoPlay.touches = function(pos, r) return touches(pos, r) end
+
+------------------------------------------------------------------ units and planning
 local function myUnits()
     local out = {}
     local folder = workspace:FindFirstChild("_UNITS")
@@ -236,188 +408,437 @@ local function myUnits()
     end
     return out
 end
+-- Summons (Elyssia's eels, Erwin's scouts) carry the owner's uuid but another id: copies match both.
+local function isCopy(u, h) return u._stats.uuid.Value == h.uuid and u._stats.id.Value == h.id end
+local function slotOf(hb, u)
+    for slot, h in hb do if isCopy(u, h) then return slot end end
+end
 
-local function isFarm(def) return (def.farm_amount or 0) > 0 end
+local blacklist = {} -- cell key -> expiry (os.clock)
+local recent = {}    -- { pos, r, t } placed a moment ago, maybe not in _UNITS yet
+local hb -- hotbar, set when the loop starts
 
-local blacklist = {} -- "ix,iz" -> expiry (os.clock)
-local recent = {}    -- { pos, t } for units placed a moment ago that are not in _UNITS yet
+-- Everything standing (or planned): { pos, r, range, attacks }
+local function placedList(units, virtual)
+    local out = {}
+    for _, u in units do
+        local slot = slotOf(hb, u)
+        local h = slot and hb[slot]
+        if h then
+            local hbx = u:FindFirstChild("_hitbox")
+            table.insert(out, { pos = u:GetPivot().Position, r = hbx and hbx.Size.Y / 2 or hitR(h.def), range = plannedRange(slot, h), attacks = not isFarm(h.def), id = h.id,
+                hybrid = h.def.hybrid_placement, hill = u:GetAttribute("_ap_hill") })
+        end
+    end
+    for _, v in virtual or {} do table.insert(out, v) end
+    return out
+end
 
--- Best spots for a slot, best first. center = shared target (path point or saved position).
-local function candidates(h, center, around, units)
+-- Candidate spots for a slot, best first. center = saved position (around) or the Distance % path point.
+local function rank(slot, h, placed, center, around, boost)
     local def = h.def
-    local range = def.range or 10
-    local radius = cfg.threshold > 0 and cfg.threshold or math.clamp(range + 6, 10, 40)
+    local range = plannedRange(slot, h)
+    local role = roleOf(def)
     local wantHill
     if def.hill_unit then wantHill = true
     elseif def.hybrid_placement then
         local hills, total = 0, 0
-        for _, u in units do
-            local d = defs[u._stats.id.Value]
-            if d and (d.hybrid_placement) then
-                total += 1
-                if u:GetAttribute("_ap_hill") then hills += 1 end
-            end
-        end
+        for _, p in placed do if p.hybrid then total += 1 if p.hill then hills += 1 end end end
         wantHill = total == 0 and cfg.hill >= 50 or (total > 0 and hills / total < cfg.hill / 100)
     else wantHill = false end
-    local mates = {}
-    if def._show_as_buff_unit then
-        for _, u in units do if u._stats.id.Value == h.id then table.insert(mates, u:GetPivot().Position) end end
+
+    local sig = weights()
+    -- how many of our attackers already cover each weighted sample (diminishing returns: spread the lineup along the route)
+    local covered = {}
+    for i, s in sig do
+        local n = 0
+        for _, p in placed do
+            if p.attacks then
+                local dx, dz = s.p.X - p.pos.X, s.p.Z - p.pos.Z
+                if dx * dx + dz * dz <= p.range * p.range then n += 1 end
+            end
+        end
+        covered[i] = n
     end
-    local farm = isFarm(def)
-    local out = {}
-    for dx = -radius, radius, STEP do
-        for dz = -radius, radius, STEP do
-            if dx * dx + dz * dz <= radius * radius then
-                local c = cell(center.X + dx, center.Z + dz, center.Y)
-                if c and (c.cls == "H" or not def.hill_unit) then
-                    local p = c.pos
-                    local cover = 0
-                    for _, l in laneAll do
-                        -- coverage = sampled path points inside the unit's range (XZ)
-                        for _, s in l do
-                            local ex, ez = s.X - p.X, s.Z - p.Z
-                            if ex * ex + ez * ez <= range * range then cover += 1 end
-                        end
+
+    -- candidate cells: around the saved position, or within range of every weighty path sample
+    local seen, pool = {}, {}
+    local function addAround(c, rad)
+        local cx, cz = math.floor(c.X / STEP + 0.5), math.floor(c.Z / STEP + 0.5)
+        local n = math.ceil(rad / STEP)
+        for ix = cx - n, cx + n do
+            for iz = cz - n, cz + n do
+                local k = ix * 100003 + iz
+                if not seen[k] then
+                    seen[k] = true
+                    local dx, dz = (ix - cx) * STEP, (iz - cz) * STEP
+                    if dx * dx + dz * dz <= rad * rad then
+                        local cl = cell(ix, iz, c.Y)
+                        -- the game's rule: hill units need a hill hit, hybrids either, everything else ground
+                        if cl and (def.hill_unit and cl.cls == "H" or def.hybrid_placement or (not def.hill_unit and cl.cls == "G")) then table.insert(pool, cl) end
                     end
-                    local dist = math.sqrt(dx * dx + dz * dz)
-                    local score
-                    if around then score = -dist - 0.1 * cover -- cluster tightly around a saved position
-                    elseif farm then score = -dist - cover -- money units stay off the path
-                    else score = cover * STEP - 0.5 * dist end
-                    for _, m in mates do score -= (m - p).Magnitude * 0.5 end -- buffers stay in range of each other
-                    local hillMatch = (c.cls == "H") == wantHill
-                    out[#out + 1] = { pos = p, score = score + (hillMatch and 0 or -1000), cls = c.cls, key = math.floor(p.X / STEP + 0.5) .. "," .. math.floor(p.Z / STEP + 0.5) }
                 end
             end
         end
     end
+    local radius = cfg.threshold > 0 and cfg.threshold or nil
+    if around or radius then
+        addAround(center, radius or math.clamp(range + 6, 10, 40))
+    else
+        local stride = math.max(1, math.floor(#sig / 40))
+        local reach = math.min((role == "farm" and math.max(range, 30) or range) * (boost or 1), 60) -- farms do not attack: any spot near the action will do
+        for i = 1, #sig, stride do
+            if sig[i].w > 0.15 then addAround(sig[i].p, reach) end
+        end
+    end
+
+    local mates = {}
+    for _, p in placed do if role == "buffer" and p.id == h.id then table.insert(mates, p) end end
+    local out = {}
+    local yieldAt = 0
+    for _, cl in pool do
+        local p = cl.pos
+        local score
+        if around then
+            local cover = 0
+            for _, s in sig do
+                local dx, dz = s.p.X - p.X, s.p.Z - p.Z
+                if dx * dx + dz * dz <= range * range then cover += s.w end
+            end
+            score = -(p - center).Magnitude - 0.1 * cover
+        elseif role == "farm" then
+            -- money units stay near the center of the action but off the path
+            local near = 0
+            for _, s in sig do
+                local dx, dz = s.p.X - p.X, s.p.Z - p.Z
+                if dx * dx + dz * dz <= 100 then near += s.w end
+            end
+            score = -0.4 * (p - center).Magnitude - 2 * near
+        else
+            local gain = 0
+            for i, s in sig do
+                local dx, dz = s.p.X - p.X, s.p.Z - p.Z
+                if dx * dx + dz * dz <= range * range then gain += s.w / (1 + covered[i]) end
+            end
+            score = gain * STEP
+            if role == "buffer" then
+                -- copies must stay in range of each other, and in range of the attackers they buff
+                for _, m in mates do
+                    local d = (m.pos - p).Magnitude
+                    score -= d > range and 40 or d * 0.5
+                end
+                for _, o in placed do
+                    if o.attacks and o.id ~= h.id and (o.pos - p).Magnitude <= range then score += 4 end
+                end
+            end
+        end
+        local hillMatch = (cl.cls == "H") == wantHill
+        table.insert(out, { pos = p, score = score + (hillMatch and 0 or -1000), cls = cl.cls, key = math.floor(p.X / STEP + 0.5) * 100003 + math.floor(p.Z / STEP + 0.5) })
+        yieldAt += 1
+        if yieldAt % 400 == 0 then task.wait() end
+    end
     table.sort(out, function(a, b) return a.score > b.score end)
     return out
 end
-AutoPlay.candidates = candidates
 
--- The game's placement check (client placement code, 2026-10-25): the unit's hitbox cylinder (radius
--- def.override_hitbox_radius, else about 1.87) must not touch another unit's hitbox, a _road part or a ReplicatedStorage._bounds part (trees).
-local function hitR(def) return def.override_hitbox_radius or 1.87 end
-local blockers
-local function loadBlockers()
-    blockers = {}
-    local road = workspace:FindFirstChild("_road")
-    for _, root in { road, game.ReplicatedStorage:FindFirstChild("_bounds") } do
-        for _, d in root and root:GetDescendants() or {} do
-            -- shortcut: big mesh copies of the terrain also sit in _bounds; a box test on them blocks everything, so only small bounds parts count (the server's refusal covers the rest).
-            if d:IsA("BasePart") and (root == road or d.Size.Magnitude <= 12) then table.insert(blockers, { cf = d.CFrame, half = d.Size / 2 }) end
-        end
-    end
-end
-local function blocked(p, r)
-    local c = p + Vector3.new(0, 1.3, 0)
-    for _, b in blockers do
-        local l = b.cf:PointToObjectSpace(c)
-        local dx, dy, dz = math.max(math.abs(l.X) - b.half.X, 0), math.max(math.abs(l.Y) - b.half.Y - 1.33, 0), math.max(math.abs(l.Z) - b.half.Z, 0)
-        if dx * dx + dy * dy + dz * dz < r * r then return true end
-    end
-    return false
-end
-
-local function freeOf(p, r, units)
-    for _, u in units do
-        local q = u:GetPivot().Position
-        local hb = u:FindFirstChild("_hitbox")
-        local ur = hb and hb.Size.Y / 2 or 1.87
-        if (Vector3.new(q.X, 0, q.Z) - Vector3.new(p.X, 0, p.Z)).Magnitude < r + ur + cfg.margin then return false end
+-- Ghost check (road, bounds) plus hitbox spacing to every unit standing, planned or just placed: unit hitboxes are not
+-- reachable by the ghost query (the server refused such spots), so spacing is measured by distance.
+local function spotFree(c, h, virtual)
+    if (blacklist[c.key] or 0) > os.clock() then return false end
+    local r = hitR(h.def)
+    if touches(c.pos, r) then return false end
+    local m = cfg.margin
+    for _, v in virtual or {} do
+        if (Vector3.new(v.pos.X, 0, v.pos.Z) - Vector3.new(c.pos.X, 0, c.pos.Z)).Magnitude < r + v.r + m then return false end
     end
     for i = #recent, 1, -1 do
         if os.clock() - recent[i].t > 3 then table.remove(recent, i)
-        elseif (Vector3.new(recent[i].pos.X, 0, recent[i].pos.Z) - Vector3.new(p.X, 0, p.Z)).Magnitude < r + recent[i].r + cfg.margin then return false end
+        elseif (Vector3.new(recent[i].pos.X, 0, recent[i].pos.Z) - Vector3.new(c.pos.X, 0, c.pos.Z)).Magnitude < r + recent[i].r + m then return false end
     end
-    return not blocked(p, r)
+    -- the margin also applies to standing units (the ghost only needs them not to touch)
+    if m > 0 and touches(c.pos, r + m) then return false end
+    return true
 end
 
--- One placement attempt for a hotbar slot. Returns true when a unit was placed.
-local slotBlock = {} -- slot -> os.clock() until which the slot is not tried again (all spots refused)
-local function place(slot, h, units)
+-- Where a slot's units are centered: slot position, Middle Position (cluster tightly when the type says so), else the path point.
+local function centerFor(slot)
     local key = stageKey()
     local sp = cfg.slotpos[key] and cfg.slotpos[key][tostring(slot)]
     local mid = cfg.mid[key]
     local midV = mid and Vector3.new(mid[1], mid[2], mid[3])
-    -- around = cluster tightly on a saved position; otherwise score path coverage near the target point
-    local center, around
-    if sp then center, around = Vector3.new(sp[1], sp[2], sp[3]), true
-    elseif midV and cfg.kind[key] == KINDS[2] then center, around = midV, true
-    else center = midV or pathPoint(cfg.distance / 100) end
-    if not center then
-        local c = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-        center = c and c.Position
+    if sp then return Vector3.new(sp[1], sp[2], sp[3]), true end
+    if midV and cfg.kind[key] == KINDS[2] then return midV, true end
+    local c = midV or pathPoint(cfg.distance / 100)
+    if not c then
+        local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+        c = hrp and hrp.Position
     end
+    return c, false
+end
+
+------------------------------------------------------------------ server messages and learning
+local lastMsg, lastMsgAt = nil, 0
+table.insert(Hub.connections, game.ReplicatedStorage:WaitForChild("endpoints"):WaitForChild("server_to_client"):WaitForChild("show_message").OnClientEvent:Connect(function(text)
+    lastMsg, lastMsgAt = tostring(text), os.clock()
+end))
+
+local function learnedSpot(slot, nth)
+    local l = cfg.learned[mapKey()]
+    local list = l and l[tostring(slot)]
+    local p = list and list[nth]
+    return p and Vector3.new(p[1], p[2], p[3])
+end
+
+AutoPlay.learnedSpot, AutoPlay.mapKey = learnedSpot, mapKey -- exposed for checks from the executor
+local logLine
+-- One placement for a hotbar slot. Returns true, or false and a reason.
+local slotBlock = {} -- slot -> os.clock() until which the slot is not tried again
+local function place(slot, h, units, live)
+    local center, around = centerFor(slot)
     if not center then return false, "no position" end
-    local list = candidates(h, center, around, units)
-    local tries = 0
+    local placed = placedList(units)
+    local list, checked, tries = {}, 0, 0
+    for _, boost in { 1, 2.5 } do -- second pass: wider search when nothing in the first one passed the hitbox check
+    list = rank(slot, h, placed, center, around, boost)
+    local nth = 1
+    for _, u in units do if isCopy(u, h) then nth += 1 end end
+    local lp = cfg.use_learned and learnedSpot(slot, nth)
+    if lp then
+        local c = cell(math.floor(lp.X / STEP + 0.5), math.floor(lp.Z / STEP + 0.5), lp.Y)
+        table.insert(list, 1, { pos = lp, score = 1e9, cls = c and c.cls or "?", key = math.floor(lp.X / STEP + 0.5) * 100003 + math.floor(lp.Z / STEP + 0.5), learned = true })
+    end
+    checked, tries = 0, 0
     for _, c in list do
-        if tries >= 16 then break end
-        if (blacklist[c.key] or 0) < os.clock() and freeOf(c.pos, hitR(h.def), units) then
-            tries += 1
-            local look = Vector3.new(center.X, c.pos.Y, center.Z)
-            local cf = (look - c.pos).Magnitude > 0.1 and CFrame.lookAt(c.pos, look) or CFrame.new(c.pos)
-            if Game.invoke("spawn_unit", h.uuid, cf) == true then
-                table.insert(recent, { pos = c.pos, r = hitR(h.def), t = os.clock() })
-                Core.log(("autoplay place slot %d %s %s at (%.0f, %.0f) score %.0f try %d wave %s money %.0f"):format(slot, h.id, c.cls, c.pos.X, c.pos.Z, c.score, tries, tostring(workspace._wave_num.Value), LP._stats.resource.Value))
-                task.delay(1, function()
-                    -- tag the model so the Hill Percentage share counts it
-                    for _, u in myUnits() do
-                        local q = u:GetPivot().Position
-                        if u._stats.uuid.Value == h.uuid and (q.X - c.pos.X) ^ 2 + (q.Z - c.pos.Z) ^ 2 < 1 then u:SetAttribute("_ap_hill", c.cls == "H") end
+        if not live() then return false, "stopped" end
+        if tries >= 6 or checked >= 700 then break end
+        checked += 1
+        if checked % 60 == 0 then task.wait() end
+        if not spotFree(c, h, placed) then continue end
+        tries += 1
+        local look = Vector3.new(center.X, c.pos.Y, center.Z)
+        local cf = (look - c.pos).Magnitude > 0.1 and CFrame.lookAt(c.pos, look) or CFrame.new(c.pos)
+        local before = os.clock()
+        if Game.invoke("spawn_unit", h.uuid, cf) == true then
+            counts.placed += 1
+            table.insert(recent, { pos = c.pos, r = hitR(h.def), t = os.clock() })
+            logLine(("place slot %d %s %s at (%.0f, %.0f) score %.0f try %d checked %d wave %s money %.0f%s"):format(slot, h.id, c.cls, c.pos.X, c.pos.Z, c.score, tries, checked, tostring(workspace._wave_num.Value), LP._stats.resource.Value, c.learned and " learned" or ""))
+            task.delay(1, function()
+                -- tag the model (Hill Percentage share) and set the target priority
+                for _, u in myUnits() do
+                    local q = u:GetPivot().Position
+                    if isCopy(u, h) and (q.X - c.pos.X) ^ 2 + (q.Z - c.pos.Z) ^ 2 < 1 then
+                        u:SetAttribute("_ap_hill", c.cls == "H")
+                        if cfg.priority ~= PRIOS[1] and roleOf(h.def) ~= "farm" and u._stats.priority.Value ~= cfg.priority then
+                            pcall(Game.invoke, "change_priority", u, cfg.priority)
+                        end
                     end
-                end)
-                return true
+                end
+            end)
+            return true
+        end
+        -- Refused. A "Cannot place unit here!" message = bad spot; no message while copies stand = a cap the data does not show.
+        local msgd = lastMsgAt >= before - 0.05 and lastMsg
+        local capMsg = msgd and tonumber(msgd:match("[Cc]annot place more than (%d+)"))
+        if capMsg then
+            learnedCap[h.uuid] = capMsg
+            counts.learned_cap += 1
+            logLine(("server cap %d for slot %d %s (%s)"):format(capMsg, slot, h.id, msgd))
+            return false, "cap"
+        end
+        if msgd and not msgd:find("place unit here") then
+            -- another reason (money, cooldown, mode rule): the spot is fine, wait before trying the slot again
+            logLine(("slot %d %s refused: %s"):format(slot, h.id, msgd))
+            return false, msgd
+        end
+        blacklist[c.key] = os.clock() + 120
+        if msgd then
+            counts.refused_pos += 1
+            logLine(("refused slot %d %s at (%.0f, %.1f, %.0f): %s"):format(slot, c.cls, c.pos.X, c.pos.Y, c.pos.Z, msgd))
+        else
+            counts.refused_silent += 1
+            local standing = 0
+            for _, u in units do if isCopy(u, h) then standing += 1 end end
+            if standing > 0 then
+                learnedCap[h.uuid] = standing
+                counts.learned_cap += 1
+                logLine(("learned cap %d for slot %d %s (silent refusal)"):format(standing, slot, h.id))
+                return false, "cap"
             end
-            blacklist[c.key] = os.clock() + 120
-            Core.log(("autoplay refused slot %d %s at (%.0f, %.1f, %.0f)"):format(slot, c.cls, c.pos.X, c.pos.Y, c.pos.Z))
-            task.wait(0.1)
+            logLine(("refused slot %d %s at (%.0f, %.1f, %.0f): silent"):format(slot, c.cls, c.pos.X, c.pos.Y, c.pos.Z))
+        end
+        task.wait(0.1)
+    end
+    if tries > 0 then break end
+    end
+    return false, ("no spot (%d candidates, %d checked, %d tried)"):format(#list, checked, tries)
+end
+
+-- Learn: the game's own spawn_unit calls (not ours) are recorded per map and slot.
+local learning = false
+local function installLearnHook()
+    if env.ZenoLearnHook then return end
+    env.ZenoLearnHook = true
+    local old
+    old = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+        if env.ZenoLearnHandler and not checkcaller() and getnamecallmethod() == "InvokeServer" and self.Name == "spawn_unit" then
+            pcall(env.ZenoLearnHandler, ...)
+        end
+        return old(self, ...)
+    end))
+end
+env.ZenoLearnHandler = function(uuid, cf)
+    if not (alive() and learning and typeof(cf) == "CFrame" and hb) then return end
+    local pos = cf.Position
+    task.delay(1.5, function()
+        for slot, h in hb do
+            if h.uuid == uuid then
+                for _, u in myUnits() do
+                    local q = u:GetPivot().Position
+                    if isCopy(u, h) and (q.X - pos.X) ^ 2 + (q.Z - pos.Z) ^ 2 < 1.5 then
+                        local mk = mapKey()
+                        cfg.learned[mk] = cfg.learned[mk] or {}
+                        local l = cfg.learned[mk][tostring(slot)] or {}
+                        cfg.learned[mk][tostring(slot)] = l
+                        table.insert(l, { pos.X, pos.Y, pos.Z })
+                        Core.save_config()
+                        logLine(("learned slot %d %s at (%.0f, %.0f) (#%d)"):format(slot, h.id, pos.X, pos.Z, #l))
+                        if AutoPlay.refreshLabels then pcall(AutoPlay.refreshLabels) end
+                        return
+                    end
+                end
+            end
+        end
+    end)
+end
+function AutoPlay.learn(on)
+    learning = on
+    if on then
+        installLearnHook()
+        cfg.learned[mapKey()] = {}
+        Core.save_config()
+        Hub.UI.Library:Notify("Learning: place your units by hand. Turn it off when done.", 6)
+    end
+    if AutoPlay.refreshLabels then pcall(AutoPlay.refreshLabels) end
+end
+
+------------------------------------------------------------------ economy, upgrades, holds
+-- Income estimate: positive money deltas over a 12 s window (spending shows as negative and is ignored).
+local incomeLog, lastMoney = {}, nil
+local function income(money)
+    local now = os.clock()
+    if lastMoney and money > lastMoney then table.insert(incomeLog, { now, money - lastMoney }) end
+    lastMoney = money
+    local sum, first = 0, now
+    for i = #incomeLog, 1, -1 do
+        if now - incomeLog[i][1] > 12 then table.remove(incomeLog, i) else sum += incomeLog[i][2] first = math.min(first, incomeLog[i][1]) end
+    end
+    local span = math.max(now - math.max(first, t0), 3)
+    local rate = sum / math.min(span, 12)
+    local base = LP._stats:FindFirstChild("resource_rate")
+    return math.max(rate, base and base.Value or 0, 0.5)
+end
+
+-- Target Priority: Boss Target Priority while LevelData.boss is alive, else Target Priority (Game default leaves units alone,
+-- but a unit switched for the boss goes back to "first").
+local bossMode = false
+local function bossAlive()
+    local id = level and level.boss
+    if not id then return false end
+    local folder = workspace:FindFirstChild("_UNITS")
+    for _, u in folder and folder:GetChildren() or {} do
+        local s = u:FindFirstChild("_stats")
+        if s and s:FindFirstChild("id") and s.id.Value == id and CS:HasTag(u, "pve_units") then return true end
+    end
+    return false
+end
+local function applyPriorities(units)
+    local boss = cfg.boss_priority ~= PRIOS[1] and bossAlive()
+    local want = boss and cfg.boss_priority or cfg.priority
+    if want == PRIOS[1] then want = bossMode and "first" or nil end
+    if boss ~= bossMode then bossMode = boss logLine(boss and ("boss alive: target " .. cfg.boss_priority) or "boss gone: target back") end
+    if not want then return end
+    local n = 0
+    for _, u in units do
+        local slot = slotOf(hb, u)
+        if slot and roleOf(hb[slot].def) ~= "farm" and u._stats.priority.Value ~= want and n < 6 then
+            n += 1
+            pcall(Game.invoke, "change_priority", u, want)
         end
     end
-    return false, ("no spot (%d candidates, %d tries)"):format(#list, tries)
 end
 
-local function slotOf(hb, u)
-    local uuid = u._stats.uuid.Value
-    for slot, h in hb do if h.uuid == uuid then return slot end end
+local function holds()
+    local d = Hub.Gameplay and Hub.Gameplay.done
+    if d and (d.sell or d.leave) then return "units sold or leaving (Game tab)" end
+    return nil
 end
 
--- spawn_cap, or 1 when the owned unit has a singular trait ("unique": the server refuses a second copy, verified 2026-10-25).
-local Traits = Game.data("Traits")
-local function placementCap(h)
-    for _, t in h.traits or {} do
-        if Traits[t.trait] and Traits[t.trait].singular then return 1 end
-    end
-    return h.def.spawn_cap or 1
-end
-
--- Next slot to place: wave reached, below its limit, not blocked; Place Order then hotbar order, farm first when asked.
-local function nextPlacement(hb, units)
+-- Next slot to place: wave reached, below its limit and cap, not blocked.
+local function eligible(units)
     local count = {}
-    for _, u in units do count[u._stats.uuid.Value] = (count[u._stats.uuid.Value] or 0) + 1 end
+    for _, u in units do
+        local slot = slotOf(hb, u)
+        if slot then count[hb[slot].uuid] = (count[hb[slot].uuid] or 0) + 1 end
+    end
     local wave = workspace._wave_num.Value
+    local farmSold = Hub.Gameplay and Hub.Gameplay.done and Hub.Gameplay.done.farm
     local list = {}
     for slot, h in hb do
         local lim = cfg.limit[slot]
         local cap = lim > 0 and math.min(lim, placementCap(h)) or placementCap(h)
-        if lim ~= -1 and wave >= cfg.wave[slot] and (count[h.uuid] or 0) < cap and (slotBlock[slot] or 0) < os.clock() then
-            table.insert(list, { slot = slot, h = h, farm = cfg.focus_farm and isFarm(h.def) })
+        local farm = isFarm(h.def)
+        if lim ~= -1 and wave >= cfg.wave[slot] and (count[h.uuid] or 0) < cap and (slotBlock[slot] or 0) < os.clock() and not (farm and farmSold) then
+            table.insert(list, { slot = slot, h = h, farm = farm, cost = h.def.cost * costScale() })
         end
     end
     table.sort(list, function(a, b)
-        if a.farm ~= b.farm then return a.farm end
+        local fa, fb = cfg.focus_farm and a.farm, cfg.focus_farm and b.farm
+        if fa ~= fb then return fa end
         if cfg.order[a.slot] ~= cfg.order[b.slot] then return cfg.order[a.slot] < cfg.order[b.slot] end
         return a.slot < b.slot
     end)
-    return list[1]
+    return list, count
 end
 
--- Next unit to upgrade by Upgrade Limit / Method; returns { unit, slot, cost } or nil.
-local function nextUpgrade(hb, units)
+-- What to place now: the first wanted unit when affordable. Smart Opening: otherwise farms first, and any unit when the wait is long.
+local function choose(list, money, rate)
+    local first = list[1]
+    if not first then return nil end
+    if money >= first.cost then return first end
+    if cfg.opening then
+        for _, e in list do if e.farm and money >= e.cost then return e, "farm first while saving" end end
+        if (first.cost - money) / rate > 25 then
+            local best
+            for _, e in list do if money >= e.cost and (not best or e.cost > best.cost) then best = e end end
+            if best then return best, "long wait" end
+        end
+    end
+    return nil, ("slot %d %s: money %.0f / %.0f"):format(first.slot, first.h.def.name or first.h.id, money, first.cost)
+end
+
+local function dpsAt(def, level)
+    local dmg, cd = def.damage or 0, def.attack_cooldown or 1
+    for l = level, 1, -1 do
+        local u = def.upgrade and def.upgrade[l]
+        if u and u.damage then dmg = u.damage cd = u.attack_cooldown or cd break end
+    end
+    return dmg / math.max(cd, 0.1)
+end
+local function farmAt(def, level)
+    if level <= 0 then return def.farm_amount or 0 end
+    local u = def.upgrade and def.upgrade[level]
+    return u and u.farm_amount or def.farm_amount or 0
+end
+local totalWaves = nil
+do
+    local w = level and level.waves
+    if type(w) == "number" then totalWaves = w elseif type(w) == "table" then totalWaves = #w end
+end
+
+-- Upgrade candidates by Upgrade Limit / Method, best first: { unit, slot, lvl, cost, value }.
+local function upgradeList(units)
     local list = {}
+    local wave = workspace._wave_num.Value
     for _, u in units do
         local slot = slotOf(hb, u)
         local lim = slot and cfg.ulimit[slot]
@@ -426,7 +847,22 @@ local function nextUpgrade(hb, units)
             local lvl, max = st.upgrade.Value, st.max_upgrade.Value
             local goal = lim > 0 and math.min(lim, max) or max
             if lvl < goal then
-                table.insert(list, { unit = u, slot = slot, lvl = lvl, late = lim == -1, farm = cfg.focus_farm and isFarm(hb[slot].def) })
+                local def = hb[slot].def
+                local step = def.upgrade and def.upgrade[lvl + 1]
+                local cost = step and step.cost and step.cost * costScale() or 0
+                local farm = isFarm(def)
+                local value
+                if farm then
+                    local gain = farmAt(def, lvl + 1) - farmAt(def, lvl)
+                    local payback = gain > 0 and cost / gain or math.huge -- in waves, if farm_amount is per wave
+                    value = gain > 0 and gain / math.max(cost, 1) * 50 or 0 -- weighted so early farm payback beats most damage gains
+                    if totalWaves and totalWaves - wave < payback then value = -1 end -- cannot pay back before the end
+                else
+                    value = (dpsAt(def, lvl + 1) - dpsAt(def, lvl)) / math.max(cost, 1)
+                end
+                if value >= 0 then
+                    table.insert(list, { unit = u, slot = slot, lvl = lvl, cost = cost, late = lim == -1, farm = cfg.focus_farm and farm, value = value })
+                end
             end
         end
     end
@@ -434,22 +870,29 @@ local function nextUpgrade(hb, units)
     table.sort(list, function(a, b)
         if a.late ~= b.late then return b.late end
         if a.farm ~= b.farm then return a.farm end
-        if method == METHODS[3] then
+        if method == METHODS[1] then
+            if a.value ~= b.value then return a.value > b.value end
+            return a.slot < b.slot
+        elseif method == METHODS[4] then
             if a.lvl ~= b.lvl then return a.lvl < b.lvl end
             return a.slot < b.slot
         end
-        local oa, ob = method == METHODS[2] and cfg.uorder[a.slot] or a.slot, method == METHODS[2] and cfg.uorder[b.slot] or b.slot
+        local oa, ob = method == METHODS[3] and cfg.uorder[a.slot] or a.slot, method == METHODS[3] and cfg.uorder[b.slot] or b.slot
         if oa ~= ob then return oa < ob end
         if a.slot ~= b.slot then return a.slot < b.slot end
         if a.lvl ~= b.lvl then return a.lvl > b.lvl end -- finish one unit before the next
         return tostring(a.unit) < tostring(b.unit)
     end)
-    local pick = list[1]
-    if not pick then return nil end
-    local up = defs[pick.unit._stats.id.Value]
-    local step = up and up.upgrade and up.upgrade[pick.lvl + 1]
-    pick.cost = step and step.cost and step.cost * costScale() or 0
-    return pick
+    return list
+end
+-- Smart does not stall on a far-off expensive upgrade while a cheaper one is affordable; the other methods keep their strict order.
+local function pickUpgrade(list, money, rate)
+    local first = list[1]
+    if not first or cfg.method ~= METHODS[1] or money >= first.cost then return first end
+    if (first.cost - money) / rate > 15 then
+        for _, e in list do if money >= e.cost then return e end end
+    end
+    return first
 end
 
 -- A stage macro takes priority when Play Macro is on.
@@ -460,15 +903,175 @@ local function macroOwns()
     return mode and m.stage and m.stage[mode] and m.stage[mode][map] ~= nil
 end
 
+------------------------------------------------------------------ logging, snapshot, plan preview
+local dayLog = Core.paths.logs
+function logLine(text) Core.log("autoplay " .. text) end
+
+-- Per-map snapshot for the offline sim (tools/autoplay-sim): lane samples and valid cells near the route.
+local function snapshot()
+    local dir = Core.paths.data .. "/autoplay_maps"
+    if not isfolder(dir) then makefolder(dir) end
+    local path = ("%s/%s.json"):format(dir, (mapKey():gsub("%W", "_")))
+    if isfile(path) then return end
+    local lanesOut, cellsOut = {}, {}
+    for _, l in lanes do
+        local pts = {}
+        for i = 1, #l.samples, 2 do table.insert(pts, { math.floor(l.samples[i].p.X), math.floor(l.samples[i].p.Z) }) end
+        table.insert(lanesOut, pts)
+        local seen = {}
+        for i = 1, #l.samples, 6 do
+            local c = l.samples[i].p
+            local cx, cz = math.floor(c.X / STEP + 0.5), math.floor(c.Z / STEP + 0.5)
+            for ix = cx - 14, cx + 14 do
+                for iz = cz - 14, cz + 14 do
+                    local k = ix * 100003 + iz
+                    if not seen[k] then
+                        seen[k] = true
+                        local cl = cell(ix, iz, c.Y)
+                        if cl then table.insert(cellsOut, { ix * STEP, iz * STEP, cl.cls }) end
+                    end
+                end
+            end
+        end
+    end
+    pcall(writefile, path, HttpService:JSONEncode({ map = mapKey(), step = STEP, lanes = lanesOut, cells = cellsOut }))
+end
+
+local planFolder
+local function clearPlan() if planFolder then planFolder:Destroy() planFolder = nil end end
+local planOn = false
+local COLORS = { Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 170, 60), Color3.fromRGB(240, 230, 70), Color3.fromRGB(90, 220, 110), Color3.fromRGB(80, 170, 255), Color3.fromRGB(190, 110, 255) }
+-- Simulated lineup: the next free spot for every unit still to place, nothing is sent to the server.
+local function drawPlan()
+    local units = myUnits()
+    local list, count = eligible(units)
+    table.sort(list, function(a, b) return a.slot < b.slot end)
+    local virtual, spots = {}, {}
+    for _, e in list do
+        local lim = cfg.limit[e.slot]
+        local cap = lim > 0 and math.min(lim, placementCap(e.h)) or placementCap(e.h)
+        for _ = (count[e.h.uuid] or 0) + 1, cap do
+            local center, around = centerFor(e.slot)
+            if not center then break end
+            local pl = placedList(units, virtual)
+            local ranked = rank(e.slot, e.h, pl, center, around)
+            local found
+            for i = 1, math.min(#ranked, 120) do
+                if spotFree(ranked[i], e.h, pl) then found = ranked[i] break end
+            end
+            if not found then break end
+            local hbx = hitR(e.h.def)
+            table.insert(virtual, { pos = found.pos, r = hbx, range = plannedRange(e.slot, e.h), attacks = not e.farm, id = e.h.id, hybrid = e.h.def.hybrid_placement, hill = found.cls == "H" })
+            table.insert(spots, { slot = e.slot, pos = found.pos, r = hbx })
+        end
+    end
+    clearPlan()
+    planFolder = Instance.new("Folder")
+    planFolder.Name = "ZenoPlan"
+    for _, s in spots do
+        local p = Instance.new("Part")
+        p.Shape, p.Anchored, p.CanCollide, p.CanTouch, p.CanQuery, p.CastShadow = Enum.PartType.Cylinder, true, false, false, false, false
+        p.Size = Vector3.new(0.4, s.r * 2, s.r * 2)
+        p.CFrame = CFrame.new(s.pos + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+        p.Color, p.Material, p.Transparency = COLORS[s.slot], Enum.Material.Neon, 0.35
+        local bb = Instance.new("BillboardGui")
+        bb.Size, bb.AlwaysOnTop, bb.StudsOffset = UDim2.fromOffset(40, 40), true, Vector3.new(0, 3, 0)
+        local t = Instance.new("TextLabel")
+        t.Size, t.BackgroundTransparency, t.TextColor3, t.Font, t.TextScaled, t.Text = UDim2.fromScale(1, 1), 1, p.Color, Enum.Font.GothamBold, true, tostring(s.slot)
+        t.Parent = bb
+        bb.Parent = p
+        p.Parent = planFolder
+    end
+    planFolder.Parent = workspace
+end
+function AutoPlay.showPlan(on)
+    planOn = on
+    if not on then clearPlan() return end
+    task.spawn(function()
+        while planOn and alive() do
+            if hb then pcall(drawPlan) end
+            task.wait(2)
+        end
+        clearPlan()
+    end)
+end
+table.insert(Hub.connections, { Disconnect = clearPlan })
+
+-- Explainer: one line per slot.
+local function explain(units, list, count)
+    local wave = workspace._wave_num.Value
+    local elig = {}
+    for _, e in list do elig[e.slot] = true end
+    local lines = {}
+    for slot = 1, 6 do
+        local h = hb[slot]
+        if h then
+            local lim = cfg.limit[slot]
+            local cap = lim > 0 and math.min(lim, placementCap(h)) or placementCap(h)
+            local n = count[h.uuid] or 0
+            local why = ""
+            if lim == -1 then why = "skipped"
+            elseif n >= cap then why = "full"
+            elseif wave < cfg.wave[slot] then why = "from wave " .. cfg.wave[slot]
+            elseif (slotBlock[slot] or 0) > os.clock() then why = "no spot, retrying"
+            elseif learnedCap[h.uuid] and n >= learnedCap[h.uuid] then why = "server cap" end
+            table.insert(lines, ("%d %s %d/%d%s"):format(slot, h.def.name or h.id, n, cap, why ~= "" and (" (" .. why .. ")") or ""))
+        end
+    end
+    if ui.slots then ui.slots:SetText("Slots: " .. table.concat(lines, "; ")) end
+end
+
+------------------------------------------------------------------ main loop
 local runId = 0
 function AutoPlay.stop() runId += 1 status("stopped") end
 
+-- Enemy trail: ground enemies far from every lane sample mean the lane data misses part of their route.
+local trail, trailSeen, trailOff = {}, 0, 0
+local function sampleEnemies()
+    local folder = workspace:FindFirstChild("_UNITS")
+    for _, u in folder and folder:GetChildren() or {} do
+        local s = u:FindFirstChild("_stats")
+        local owner = s and s:FindFirstChild("player")
+        if owner and not owner.Value and CS:HasTag(u, "pve_units") and not CS:HasTag(u, "units_with_passive__Flying") then
+            local p = u:GetPivot().Position
+            local best = math.huge
+            for _, l in lanes do
+                for i = 1, #l.samples, 2 do
+                    local q = l.samples[i].p
+                    local d = (q.X - p.X) ^ 2 + (q.Z - p.Z) ^ 2
+                    if d < best then best = d end
+                end
+            end
+            trailSeen += 1
+            if best > 8 * 8 then
+                trailOff += 1
+                local k = math.floor(p.X / 4) * 100003 + math.floor(p.Z / 4)
+                trail[k] = (trail[k] or 0) + 1
+                if trail[k] == 3 then
+                    table.insert(extra, { p = Vector3.new(math.floor(p.X / 4) * 4 + 2, p.Y, math.floor(p.Z / 4) * 4 + 2), prog = 0, fixed = 0.5 })
+                    rebuildS()
+                    logLine(("enemy trail off the lane at (%.0f, %.0f), %.0f studs from it: added to the coverage"):format(p.X, p.Z, math.sqrt(best)))
+                end
+            end
+        end
+    end
+end
+
+local function doUpgrade(up)
+    local ok = Game.invoke("upgrade_unit_ingame", up.unit) == true
+    counts.upgrades += ok and 1 or 0
+    logLine(("upgrade slot %d %s %d -> %d cost %.0f value %.4f %s"):format(up.slot, hb[up.slot].id, up.lvl, up.lvl + 1, up.cost, up.value or 0, ok and "ok" or "refused"))
+    return ok
+end
+
+AutoPlay.sampleEnemies = sampleEnemies
+function AutoPlay.stats() return counts, { seen = trailSeen, off = trailOff, extra = #extra } end
+local notified = false
 function AutoPlay.start()
     runId += 1
     local myId = runId
     local function live() return alive() and cfg.enable and runId == myId end
     task.spawn(function()
-        local hb
         for _ = 1, 40 do
             local ok, r = pcall(hotbar)
             if ok and next(r) then hb = r break end
@@ -478,11 +1081,13 @@ function AutoPlay.start()
         end
         if not hb then Core.log("ERROR autoplay hotbar unreadable") status("hotbar unreadable") return end
         lanes = loadLanes()
-        loadBlockers()
-        laneAll = {}
-        for _, l in lanes do table.insert(laneAll, l.samples) end
-        Core.log("autoplay start", stageKey(), #lanes, "lanes")
+        rebuildS()
+        setupGhost()
+        pcall(snapshot)
+        logLine(("start %s | %d lanes | cost scale %.2f"):format(stageKey(), #lanes, costScale()))
         local owed = false -- Upgrade and Place: one upgrade is due after a placement
+        local lastProgress, lastTrail, lastExplain, lastPrio = os.clock(), 0, 0, 0
+        local fullAt = nil
         while live() do
             local ok, err = pcall(function()
                 local finished = workspace:FindFirstChild("_DATA") and workspace._DATA:FindFirstChild("GameFinished")
@@ -490,49 +1095,84 @@ function AutoPlay.start()
                 if macroOwns() then status("a stage macro is playing") task.wait(1) return end
                 local units = myUnits()
                 local money = LP._stats.resource.Value
-                local want = nextPlacement(hb, units)
-                local up = cfg.upgrade and nextUpgrade(hb, units)
+                local rate = income(money)
+                local list, count = eligible(units)
+                if os.clock() - lastExplain > 1 then lastExplain = os.clock() pcall(explain, units, list, count) end
+                if os.clock() - lastTrail > 0.7 and trailSeen < 600 then lastTrail = os.clock() pcall(sampleEnemies) end
+                if os.clock() - lastPrio > 2 then lastPrio = os.clock() pcall(applyPriorities, units) end
+                local hold = holds()
+                if hold then status(hold) task.wait(1) return end
+                local want, why = choose(list, money, rate)
+                local up = cfg.upgrade and pickUpgrade(upgradeList(units), money, rate)
                 if owed then
                     owed = false
                     if up and money >= up.cost then
                         status(("upgrade slot %d"):format(up.slot))
-                        Game.invoke("upgrade_unit_ingame", up.unit)
+                        doUpgrade(up)
+                        lastProgress = os.clock()
                         return
                     end
                 end
                 if want then
-                    local cost = want.h.def.cost * costScale()
-                    if money < cost then
-                        status(("slot %d %s: money %.0f / %.0f"):format(want.slot, want.h.def.name or want.h.id, money, cost))
-                        task.wait(0.25)
-                        return
-                    end
-                    local placed, why = place(want.slot, want.h, units)
+                    local placed, reason = place(want.slot, want.h, units, live)
                     if placed then
                         owed = cfg.upgrade_place and cfg.upgrade
-                        status(("placed slot %d %s"):format(want.slot, want.h.def.name or want.h.id))
+                        lastProgress = os.clock()
+                        status(("placed slot %d %s%s"):format(want.slot, want.h.def.name or want.h.id, why and (" (" .. why .. ")") or ""))
                     else
-                        slotBlock[want.slot] = os.clock() + 10
-                        Core.log("autoplay slot", want.slot, want.h.id, "blocked 10 s:", why)
+                        slotBlock[want.slot] = os.clock() + (reason == "cap" and 2 or 10)
+                        logLine(("slot %d %s blocked: %s"):format(want.slot, want.h.id, tostring(reason)))
                     end
                     return
+                end
+                if #list > 0 then
+                    status(why or "waiting")
+                    lastProgress = os.clock() -- waiting for money is not a stall
+                    task.wait(0.25)
+                    return
+                end
+                if not fullAt and counts.placed > 0 then
+                    fullAt = os.clock() - t0
+                    logLine(("lineup complete after %.0f s"):format(fullAt))
                 end
                 if up then
                     if money < up.cost then
                         status(("upgrade slot %d: money %.0f / %.0f"):format(up.slot, money, up.cost))
+                        lastProgress = os.clock()
                     else
                         status(("upgrade slot %d to %d"):format(up.slot, up.lvl + 1))
-                        Game.invoke("upgrade_unit_ingame", up.unit)
+                        doUpgrade(up)
+                        lastProgress = os.clock()
                     end
                 else
                     status("nothing to do")
+                    lastProgress = os.clock()
                 end
             end)
             if not ok then Core.log("ERROR autoplay", err) task.wait(2) end
+            -- Watchdog: wanted and affordable but nothing happened for 25 s (notifies once per stall).
+            if os.clock() - lastProgress < 5 then notified = false end
+            if os.clock() - lastProgress > 25 and not notified then
+                notified = true
+                logLine(("watchdog: no progress for 25 s | status %s"):format(tostring(lastStatus)))
+                if Hub.UI then Hub.UI.Library:Notify("Auto Play: no progress for 25 s: " .. tostring(lastStatus), 8) end
+            end
             task.wait(0.3)
         end
     end)
 end
+
+-- One stats line per match for tuning (Data/autoplay_runs.log).
+table.insert(Hub.connections, game.ReplicatedStorage:WaitForChild("endpoints"):WaitForChild("server_to_client"):WaitForChild("game_finished").OnClientEvent:Connect(function(data)
+    if not cfg.enable or counts.placed + counts.upgrades == 0 then return end
+    local line = HttpService:JSONEncode({
+        t = os.date("%Y-%m-%d %H:%M:%S"), stage = stageKey(), map = mapKey(), victory = data and data.victory, wave = workspace._wave_num.Value,
+        seconds = math.floor(os.clock() - t0), counts = counts, trail = { seen = trailSeen, off = trailOff },
+        cfg = { distance = cfg.distance, spread = cfg.spread, hill = cfg.hill, method = cfg.method, opening = cfg.opening, upgrade = cfg.upgrade },
+    }) .. "\n"
+    local path = Core.paths.data .. "/autoplay_runs.log"
+    pcall(function() if isfile(path) then appendfile(path, line) else writefile(path, line) end end)
+end))
 
 if cfg.enable then AutoPlay.start() end
 return AutoPlay

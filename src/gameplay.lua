@@ -188,6 +188,7 @@ local function sellAll(farmOnly)
 end
 
 local done = {}
+Gameplay.done = done -- read by Auto Play: nothing is placed or upgraded once its units were sold
 local function check()
     if not alive() then return end
     if applies(cfg.sell_farm) and not done.farm and reached(cfg.sell_farm.wave) then done.farm = true sellAll(true) end
