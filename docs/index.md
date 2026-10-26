@@ -18,6 +18,8 @@
 | [features/game-tab.md](features/game-tab.md) | Smart / Normal Auto Ability behavior, per-unit smart rules, equip notes, Game-tab settings |
 | [features/lobby-tab.md](features/lobby-tab.md) | Claimer, gold shop, equip best remote calls; equip_unit argument format |
 | [features/joiners.md](features/joiners.md) | How Nousigi's joiners call the lobby remotes (partial), matchmaking place and captcha note |
+| [features/auto-play.md](features/auto-play.md) | Auto Play: how spots are found (lanes, game placement rules, hitboxes), options, what is verified |
+| `reference/goomba-ui-dump.txt` | Goomba Hub's AutoPlay options (observed 2026-10-25; its placing was not observed) |
 | `reference/nousigi-config-defaults.json` | Nousigi's saved settings (webhook cleared): every option key, choice lists and defaults |
 | `reference/nousigi-ui-dump.txt` | Condensed dump (2026-10-23) of every tab, section, option title and description in Nousigi's AA UI, read from its live GUI. Tabs: Lobby, Joiner, Game, Auto Play, Macro, Webhook, Misc. Use as the feature checklist. |
 | `samples/` | Real macro files from other hubs (AA and another game) |

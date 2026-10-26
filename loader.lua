@@ -79,4 +79,7 @@ if not ok then Hub.Core.log("ERROR gameplay:", err) end
 ok, err = xpcall(function() Hub.Abilities = Hub.require("abilities") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR abilities:", err) end
 
+ok, err = xpcall(function() Hub.AutoPlay = Hub.require("autoplay") end, debug.traceback)
+if not ok then Hub.Core.log("ERROR autoplay:", err) end
+
 return Hub

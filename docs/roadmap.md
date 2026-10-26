@@ -9,7 +9,7 @@ Sidebar tabs, in order: **Lobby, Joiner, Game, Auto Play, Macro, Webhook, Misc, 
 Done 2026-10-23: `src/ui.lua` creates these 8 tabs; each module adds its own sections when it is built (no empty placeholder sections).
 
 ## Done so far
-Core + UI shell, UI restructure to Nousigi tabs, Match flow (vote start, skip wave, next/replay/lobby, anti-AFK), Run log, Webhook (game finished + test). Macro player.
+Core + UI shell, UI restructure to Nousigi tabs, Match flow (vote start, skip wave, next/replay/lobby, anti-AFK), Run log, Webhook (game finished + test). Macro player. Auto Play.
 
 ## Build order (one chat each)
 Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own feature note; test live through Potassium; update notes before ending.
@@ -26,7 +26,7 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 | 8 | Joiners: world, legend, raid, mansion, challenge, daily | Joiner | done (no matchmaking, no Teleport Lobby new Challenge) |
 | 9 | Game tab: sell, leave, modifier, performance | Game | done (Unit Statistics, Manual Modified not built) |
 | 10 | Auto Erwin / Wendy / Elfy + Smart Auto Ability | Game: Abilities | done (Erwin chain and Shadowgirl rotation verified; Wendy, Elfy, Snow Reaper not run) |
-| 11 | Auto Play (no macro) | Auto Play | planned |
+| 11 | Auto Play (no macro) | Auto Play | done 2026-10-25 (place order / wave / limit, positions, upgrades; verified story infinite, raid, dungeon room; see features/auto-play.md for what is not built) |
 | 12 | Lobby tab: claimers, shop, summons, inventory | Lobby | planned |
 | 13 | Dungeon + Dungeon Run + Assassin Contract + Portal joiners | Joiner | partial: Dungeon Run built, see features/dungeon.md |
 | 14 | Misc, Settings, failsafe, config import/export | Misc, Settings | planned |
