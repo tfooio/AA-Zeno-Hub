@@ -101,7 +101,8 @@ end)
 
 local function mine()
     local out = {}
-    for _, u in workspace._UNITS:GetChildren() do
+    local folder = workspace:FindFirstChild("_UNITS")
+    for _, u in folder and folder:GetChildren() or {} do
         local st = u:FindFirstChild("_stats")
         local owner = st and st:FindFirstChild("player")
         local aa = st and st:FindFirstChild("active_attack")
@@ -285,28 +286,35 @@ local function runMeter(units)
     end
 end
 
+-- One pass over our units. The whole pass is protected: an error outside the per-unit pcall used to end
+-- this loop for the rest of the match with nothing logged (Elfy never cast, 2026-10-25).
+local function pass()
+    local byId = {}
+    for _, u in mine() do
+        local id = u._stats.id.Value
+        byId[id] = byId[id] or {}
+        table.insert(byId[id], u)
+    end
+    for id, units in byId do
+        local ok, err = pcall(function()
+            if smartOn(id) then
+                local rule = SMART[id]
+                if rule == "Buff chain" then runChain(id, units)
+                elseif rule == "Rotation (spaced)" then runRotation(id, units)
+                else runMeter(units) end
+            elseif cfg.normal then
+                for _, u in units do if ready(u) then cast(u, "normal") end end
+            end
+        end)
+        if not ok then Core.log("ERROR ability", id, err) end
+    end
+end
+local lastErr
 task.spawn(function()
     while alive() do
         if cfg.smart or cfg.normal then
-            local byId = {}
-            for _, u in mine() do
-                local id = u._stats.id.Value
-                byId[id] = byId[id] or {}
-                table.insert(byId[id], u)
-            end
-            for id, units in byId do
-                local ok, err = pcall(function()
-                    if smartOn(id) then
-                        local rule = SMART[id]
-                        if rule == "Buff chain" then runChain(id, units)
-                        elseif rule == "Rotation (spaced)" then runRotation(id, units)
-                        else runMeter(units) end
-                    elseif cfg.normal then
-                        for _, u in units do if ready(u) then cast(u, "normal") end end
-                    end
-                end)
-                if not ok then Core.log("ERROR ability", id, err) end
-            end
+            local ok, err = pcall(pass)
+            if not ok and tostring(err) ~= lastErr then lastErr = tostring(err) Core.log("ERROR ability loop", lastErr) end
         end
         task.wait(0.25)
     end
