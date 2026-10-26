@@ -21,8 +21,34 @@ local joiner = Core.config.joiner or {}
 Core.config.joiner = joiner
 local cfg = joiner.dungeon or {}
 joiner.dungeon = cfg
-local defaults = { enable = false, start = false, shrine = false, chest_depth = 20, rooms = ROOM_DEFAULT, buy = set(BUY_ORDER), decline = set(DECLINE_DEFAULT) }
+local defaults = { enable = false, start = false, shrine = false, chest_depth = 20, rooms = ROOM_DEFAULT, buy = set(BUY_ORDER), buy_order = BUY_ORDER, decline = set(DECLINE_DEFAULT), preset = "Balanced", room_preset = "Chests & Shrines" }
 for k, v in defaults do if cfg[k] == nil then cfg[k] = type(v) == "table" and table.clone(v) or v end end
+
+
+-- Run presets: `focus` is bought first (in this order), then the friend's order; `ignore` is never bought.
+-- Item effects are read from DungeonServiceCore.ITEMS (see the Dungeon Info tab). `rewards` also turns on shrines and opens chests at depth 20.
+local PRESETS = {
+    { name = "Balanced", focus = {}, ignore = { "axe", "axe_legendary" }, note = "The friend's order: cheaper units, chest luck, magic damage and attack speed first." },
+    { name = "Damage - Physical", focus = { "hammer_legendary", "celestial_blade", "fire_axe", "sword3", "sword2", "sword1", "axe_legendary", "axe", "scythe" }, ignore = { "tome", "deathcap", "mage_coat" }, note = "Physical and all-damage items first (Aureus Maul, Celestial Blade, Headsplitter, swords, crit axes, Reaper Scythe). Skips magic-only items." },
+    { name = "Damage - Magic", focus = { "deathcap", "celestial_blade", "tome", "mage_coat", "sword3", "sword2", "sword1", "scythe" }, ignore = { "fire_axe", "hammer_legendary", "axe", "axe_legendary" }, note = "Magic and all-damage items first (Archmage's Hat, Celestial Blade, Magic Tome, Mage Coat, swords). Skips physical-only items." },
+    { name = "Attack Speed (-SPA)", focus = { "stormbringer", "boots", "belt", "cloak" }, ignore = { "axe", "axe_legendary" }, note = "Attack-cooldown items first (Stormbringer -50%, Speedy Boots -20%, Ninja Belt -12%, Nimble Cloak -7%)." },
+    { name = "Range", focus = { "bow_legendary", "bow3", "bow2", "bow1" }, ignore = { "axe", "axe_legendary" }, note = "Range items first (Sylvanthorn +150%, Elf Bow, Longbow, Bow)." },
+    { name = "Economy (unit cost)", focus = { "gold_mask", "gold_shroom", "gold_branch" }, ignore = { "axe", "axe_legendary" }, note = "Placement/upgrade cost cuts first (Mask of Riches -50%, Golden Mushroom -30%, Golden Branch -15%)." },
+    { name = "Control (slow enemies)", focus = { "frost_axe", "icebane" }, ignore = { "axe", "axe_legendary" }, note = "Enemy slows first (Glacial Axe -30%, Ice Dagger -20%)." },
+    { name = "Rewards (chest luck)", focus = { "genie_lamp", "hook2", "hook", "moon_fragment", "philospher_stone", "chest_mock_item" }, ignore = { "axe", "axe_legendary" }, rewards = true, note = "Chest luck and chest items first (Genie Lamp, Golden Fishhook, Fishhook, Shimmering Moon Fragment, Philosopher's Stone, Treasure Chest). Also turns on Auto Accept Shrine and opening all chests at depth 20 (waiting for the end gives a chance at the secret unit)." },
+}
+local PRESET_NAMES = {}
+for _, p in PRESETS do table.insert(PRESET_NAMES, p.name) end
+
+-- Room presets: type ids best first ("6" Open Chest, "3" Rare Chest, "4" Chest, "7" Shrine, "1" Shop, "2" Hoard, "5" Final Boss, "0" Curse).
+local ROOM_PRESETS = {
+    { name = "Chests & Shrines", order = ROOM_DEFAULT, note = "Chest rooms first, then shrines, shop, hoard (the default)." },
+    { name = "Power Up (items)", order = { "1", "2", "6", "3", "4", "7", "5", "0" }, note = "Shop and Hoard first to build the run with items, then chests and shrines." },
+    { name = "Safe", order = { "5", "6", "1", "2", "3", "4", "7", "0" }, note = "Boss, open chest, shop and hoard first; shrines and cursed rooms last (curses make enemies harder)." },
+    { name = "Cursed (hard)", order = { "7", "0", "3", "4", "6", "1", "2", "5" }, note = "Shrines and cursed rooms first, then chests: harder enemies for a chance at better rewards (the effect on rewards is unverified)." },
+}
+local ROOM_PRESET_NAMES = {}
+for _, p in ROOM_PRESETS do table.insert(ROOM_PRESET_NAMES, p.name) end
 
 local Dungeon = {}
 
@@ -97,7 +123,7 @@ end
 
 local function buyRank()
     local rank, i = {}, 0
-    for _, id in BUY_ORDER do i += 1 if cfg.buy[id] then rank[id] = i end end
+    for _, id in cfg.buy_order do i += 1 if cfg.buy[id] then rank[id] = i end end
     for id in cfg.buy do if not rank[id] then i += 1 rank[id] = i end end -- items outside the friend's list go last
     return rank
 end
@@ -224,6 +250,34 @@ function Dungeon.next_room()
     return nil, "stuck"
 end
 
+-- Sets the buy order and selection from a preset; returns the preset (nil if unknown).
+function Dungeon.apply_preset(name)
+    local p
+    for _, x in PRESETS do if x.name == name then p = x end end
+    if not p then return end
+    local skip, order, put = set(p.ignore), {}, {}
+    local function add(id) if not skip[id] and not put[id] then put[id] = true table.insert(order, id) end end
+    for _, id in p.focus do add(id) end
+    for _, id in BUY_ORDER do add(id) end
+    cfg.buy_order, cfg.buy, cfg.preset = order, set(order), name
+    if p.rewards then cfg.shrine, cfg.chest_depth = true, 20 end
+    Core.save_config()
+    Core.log("dungeon preset", name, "buy", table.concat(order, ","))
+    return p
+end
+
+-- Sets the room order from a room preset; returns the preset (nil if unknown).
+function Dungeon.apply_room_preset(name)
+    for _, p in ROOM_PRESETS do
+        if p.name == name then
+            cfg.rooms, cfg.room_preset = table.clone(p.order), name
+            Core.save_config()
+            Core.log("dungeon room preset", name, table.concat(p.order, ","))
+            return p
+        end
+    end
+end
+
 -- Match: this module ends dungeon matches (Match skips its own next/replay/lobby chain).
 local isDungeon = false
 if Hub.mode == "match" then
@@ -281,15 +335,28 @@ if Tabs then
     local run = T:AddLeftGroupbox("Dungeon Run", "skull")
     run:AddToggle("JoinDungeonRun", { Text = "Auto Join Dungeon Run", Tooltip = "Enters the best room of the current run (lobby, and after each dungeon match), and handles shop, shrine and chest rooms.", Default = cfg.enable, Callback = set1("enable") })
     run:AddToggle("DungeonStart", { Text = "Auto Start Dungeon", Tooltip = "Starts a new run when none is active (may use a Dungeon Run Key).", Default = cfg.start, Callback = set1("start") })
-    run:AddSlider("DungeonChestDepth", { Text = "Open All Chest after Depth", Tooltip = "In a chest room at or after this depth, open all chests. 0 disables.", Default = cfg.chest_depth, Min = 0, Max = 20, Rounding = 0, Callback = set1("chest_depth") })
+    local chestS = run:AddSlider("DungeonChestDepth", { Text = "Open All Chest after Depth", Tooltip = "In a chest room at or after this depth, open all chests. 0 disables.", Default = cfg.chest_depth, Min = 0, Max = 20, Rounding = 0, Callback = set1("chest_depth") })
     lastPick = run:AddLabel("Last pick: -", true)
 
     local labels, byLabel = {}, {}
     for _, ty in ROOM_DEFAULT do table.insert(labels, ROOM_LABEL[ty]) byLabel[ROOM_LABEL[ty]] = ty end
     local rooms = T:AddRightGroupbox("Room Priority", "list-ordered")
-    rooms:AddLabel("The room with the best flag by this order is entered; ties go to the room with more good flags.", true)
+    local roomDD, roomNote = {}, nil
+    local function roomNoteOf(name) for _, x in ROOM_PRESETS do if x.name == name then return x.note end end return "" end
+    rooms:AddDropdown("DungeonRoomPreset", { Text = "Room Preset", Values = ROOM_PRESET_NAMES, Default = cfg.room_preset, Callback = function(v)
+        cfg.room_preset = v
+        if roomNote then roomNote:SetText(roomNoteOf(v)) end
+    end })
+    roomNote = rooms:AddLabel(roomNoteOf(cfg.room_preset), true)
+    rooms:AddButton("Apply Room Preset", function()
+        local p = Dungeon.apply_room_preset(cfg.room_preset)
+        if not p then return end
+        for i, ty in p.order do roomDD[i]:SetValue(ROOM_LABEL[ty]) end
+        Hub.UI.Library:Notify(("Room preset applied: %s"):format(p.name))
+    end)
+    rooms:AddLabel("The room with the best flag by this order is entered; ties go to the room with more good flags. You can still change each slot.", true)
     for i = 1, #ROOM_DEFAULT do
-        rooms:AddDropdown("DungeonRoom" .. i, { Text = "Priority " .. i, Values = labels, Default = ROOM_LABEL[cfg.rooms[i] or ""], AllowNull = true, Callback = function(v)
+        roomDD[i] = rooms:AddDropdown("DungeonRoom" .. i, { Text = "Priority " .. i, Values = labels, Default = ROOM_LABEL[cfg.rooms[i] or ""], AllowNull = true, Callback = function(v)
             cfg.rooms[i] = v and byLabel[v] or false
             Core.save_config()
         end })
@@ -316,10 +383,75 @@ if Tabs then
         end end
         local function names(setT) local out = {} for id in setT do if items[id] then table.insert(out, items[id].name) end end return out end
         local shrine = T:AddLeftGroupbox("Shrine", "flame")
-        shrine:AddToggle("DungeonShrine", { Text = "Auto Accept Shrine", Tooltip = "Accept a shrine's curse unless it is in Decline Shrine Curse. Off = always skip shrines.", Default = cfg.shrine, Callback = set1("shrine") })
+        local shrineT = shrine:AddToggle("DungeonShrine", { Text = "Auto Accept Shrine", Tooltip = "Accept a shrine's curse unless it is in Decline Shrine Curse. Off = always skip shrines.", Default = cfg.shrine, Callback = set1("shrine") })
         shrine:AddDropdown("DungeonDecline", { Text = "Decline Shrine Curse", Values = curseNames, Multi = true, Default = names(cfg.decline), Callback = pickSet("decline") })
         local shop = T:AddRightGroupbox("Shop", "shopping-cart")
-        shop:AddDropdown("DungeonBuy", { Text = "Auto Buy Dungeon Shop", Tooltip = "Items to buy in shops, in the friend's priority order (best first). Needs the coins; none selected = buy nothing.", Values = buyNames, Multi = true, Default = names(cfg.buy), Callback = pickSet("buy") })
+        local buyDD = shop:AddDropdown("DungeonBuy", { Text = "Auto Buy Dungeon Shop", Tooltip = "Items to buy in shops, best first in the order of the Run Preset (default Balanced = the friend's). Needs the coins; none selected = buy nothing.", Values = buyNames, Multi = true, Default = names(cfg.buy), Callback = pickSet("buy") })
+
+        -- Presets set the buy order / selection (and, for Rewards, shrine + chest depth) in one click.
+        local pre = T:AddLeftGroupbox("Run Preset", "sliders-horizontal")
+        local function noteOf(name) for _, x in PRESETS do if x.name == name then return x.note end end return "" end
+        local note
+        pre:AddDropdown("DungeonPreset", { Text = "Preset", Values = PRESET_NAMES, Default = cfg.preset, Callback = function(v)
+            cfg.preset = v
+            if note then note:SetText(noteOf(v)) end
+        end })
+        note = pre:AddLabel(noteOf(cfg.preset), true)
+        pre:AddButton("Apply Preset", function()
+            local p = Dungeon.apply_preset(cfg.preset)
+            if not p then return end
+            local sel = {}
+            for id in cfg.buy do if items[id] then sel[items[id].name] = true end end
+            buyDD:SetValue(sel)
+            if p.rewards then shrineT:SetValue(true) chestS:SetValue(20) end
+            Hub.UI.Library:Notify(("Preset applied: %s"):format(p.name))
+        end)
+        pre:AddLabel("Applying replaces the Shop selection and its buy order. Room priority and the shrine decline list are not touched.", true)
+
+        -- Dungeon Info tab: the game's own data, read live.
+        local I = Tabs.DungeonInfo
+        if I then
+            local howto = I:AddLeftGroupbox("How a run works", "book-open")
+            for _, line in {
+                "Get a Dungeon Run Key from the Gambler's shop in the lobby (from the game's own tutorial text).",
+                "A run is 20 depths. At each depth you pick 1 of up to 3 rooms; every room is a normal match with a special flag.",
+                "You have 5 hearts. A lost match costs 1 heart and you must replay the same room; at 0 hearts the run ends.",
+                "Chests are collected as you go. Open them in a chest-open room (every 5 depths) or at the end; waiting for the end gives a chance at a secret limited unit.",
+                "Hoard rooms drop dungeon coins. Spend them in shops after a won match; items last for the rest of the run. Dungeon matches start with 2500 yen.",
+                "Cursed items make enemies harder. Shrines offer stronger curses at a chance of greatly boosted rewards (what exactly it boosts: UNVERIFIED).",
+            } do howto:AddLabel(line, true) end
+
+            local rooms = I:AddLeftGroupbox("Rooms", "door-open")
+            for _, line in {
+                "Hoard: coins to spend in shops.",
+                "Shop: after the match, buy up to 3 offered items with coins.",
+                "Chest / Rare Chest: +1 chest (rare chest) to open later.",
+                "Open Chest: checkpoint where all stored chests can be opened.",
+                "Shrine: offered a curse; accept for a chance at better rewards, or decline.",
+                "Curse: the room carries a curse item that is active in the match.",
+                "Final Boss: the last depth of the run.",
+            } do rooms:AddLabel(line, true) end
+
+            local function sorted(pred)
+                local out = {}
+                for id, it in items do if pred(id, it) then table.insert(out, it) end end
+                table.sort(out, function(a, b) return a.name < b.name end)
+                return out
+            end
+            local function fill(box, list, shop)
+                for _, it in list do
+                    local extra = shop and (it.chance and it.chance > 0 and (" (%d%% shop chance)"):format(it.chance * 100) or " (not sold in shops)") or ""
+                    box:AddLabel(shop and ("%s - %d coins%s: %s"):format(it.name, it.cost, extra, it.description) or ("%s: %s"):format(it.name, it.description), true)
+                end
+            end
+            local shopBox = I:AddRightTabbox()
+            for _, tier in { { "1", "T1" }, { "2", "T2" }, { "3", "T3" }, { "legendary", "Legend" } } do
+                fill(shopBox:AddTab(tier[2]), sorted(function(id, it) return not id:find("^_curse_") and it.tier == tier[1] end), true)
+            end
+            local curseBox = I:AddRightTabbox()
+            fill(curseBox:AddTab("Curses"), sorted(function(id, it) return id:find("^_curse_") and it.tier ~= "super" end))
+            fill(curseBox:AddTab("Super Curses"), sorted(function(id, it) return id:find("^_curse_") and it.tier == "super" end))
+        end
     end
 end
 

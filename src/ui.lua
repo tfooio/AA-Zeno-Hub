@@ -20,6 +20,7 @@ local Tabs = {
     Lobby = Window:AddTab("Lobby", "house"),
     Joiner = Window:AddTab("Joiner", "door-open"),
     Dungeon = Window:AddTab("Dungeon", "skull"),
+    DungeonInfo = Window:AddTab("Dungeon Info", "book-open"),
     Game = Window:AddTab("Game", "swords"),
     AutoPlay = Window:AddTab("Auto Play", "bot"),
     Macro = Window:AddTab("Macro", "play"),
