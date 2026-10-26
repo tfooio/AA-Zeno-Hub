@@ -53,3 +53,10 @@ Buff duration and exact buff values, how Smart handles fewer than 4 copies.
 
 ## Files touched
 None. Probe helpers in `workspace\Zeno Hub\` (not in repo).
+
+## Performance (2026-10-26)
+- Performance Mode (new, "omega"): `omega()` in `src/gameplay.lua`. Match only. Destroys `_map` decor and `_terrain.terrain`, every Decal/Texture/SurfaceAppearance/effect/light, plain materials, no mesh textures, quality level 1, no post effects/sky/water waves, hides every part under `_UNITS` except own-unit blocks (Transparency 1; units stay in the tree so Auto Play and Abilities still work). Keeps `_terrain.ground`/`.hill`, `_road`, `_BASES`, `_map.obstacles`. One-way (destroyed): turning it off applies next match. Saved as `cfg.performance_mode`, re-applied after each teleport once `_terrain.ground` exists.
+- Delete Map now also hides `_terrain.terrain` (2564 models, 8.5k textures on Act 1 city) and waits for the map before applying; still restorable.
+- Verified live (Act 1 map, 2026-10-26): `_terrain` = `terrain` (decor), `hill`, `ground`; placement rule only counts ground/hill. File compiles.
+- UNVERIFIED: running it in a match (FPS gain, errors); whether the server refuses spots that were under `_terrain.terrain` decor (client ray now hits ground there; Auto Play blacklists refusals); whether hiding units breaks anything client-side. Check: turn it on in a match, read the log, watch refusals in `autoplay_runs.log`.
+- (2026-10-26) Performance Mode units: enemies stay invisible; your own units (`_stats.player == LocalPlayer`) get one welded blue block `ZenoBlock` inside the model (box from non-underscore parts, max 8 studs) so they can be seen. Game click = Whitelist raycast on `_UNITS`/`_DEAD_UNITS`, then climbs to the model with `HumanoidRootPart` + `_stats` (client module `0.9128610762`, `get_unit_from_hit`), so invisible parts and the block both count. Highlight is no longer destroyed (hover/select outline). UNVERIFIED in a match: block size/position, click and outline on the block.

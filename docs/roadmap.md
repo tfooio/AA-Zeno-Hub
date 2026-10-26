@@ -24,7 +24,7 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 | 6 | Macro recorder + manager | Macro: Manage, Importer/Exporter, Record, equip units | Manage + Record done; Importer/Exporter, equip units planned |
 | 7 | UI restructure to Nousigi tabs | all tabs | done (tabs; sections come with each feature) |
 | 8 | Joiners: world, legend, raid, mansion, challenge, daily | Joiner | done (no matchmaking, no Teleport Lobby new Challenge) |
-| 9 | Game tab: sell, leave, modifier, performance | Game | done (Unit Statistics, Manual Modified not built) |
+| 9 | Game tab: sell, leave, modifier, performance | Game | done; Performance Mode added 2026-10-26, untested in a match (Unit Statistics, Manual Modified not built) |
 | 10 | Auto Erwin / Wendy / Elfy + Smart Auto Ability | Game: Abilities | done (Erwin chain and Shadowgirl rotation verified; Wendy, Elfy, Snow Reaper not run) |
 | 11 | Auto Play (no macro) | Auto Play | done 2026-10-25 (place order / wave / limit, positions, upgrades; verified story infinite, raid, dungeon room; see features/auto-play.md for what is not built) |
 | 12 | Lobby tab: claimers, shop, summons, inventory | Lobby | planned |
