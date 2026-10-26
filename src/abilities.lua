@@ -1,6 +1,7 @@
--- Abilities (Game tab): Normal Auto Ability and Smart Auto Ability. Smart = one rule per equipped unit:
--- the buff chain director for Erwin / Wendy / Elfy (docs/features/auto-erwin.md), the meter rotation for
--- toggle units like Snow Reaper (game-tab.md), or enemy / boss in range. Options in Core.config.ability.
+-- Abilities (Game tab): Smart Auto Ability acts only on the units selected in "Select Smart Units", each
+-- with the rule built for it: the buff chain director for Erwin / Wendy / Elfy (docs/features/auto-erwin.md),
+-- the spaced rotation for Shadowgirl, the meter rotation for Snow Reaper (game-tab.md). Normal Auto Ability
+-- casts ready abilities of every other hotbar unit. Options in Core.config.ability.
 local Hub = ...
 local Core, Game = Hub.Core, Hub.Game
 local LP = game:GetService("Players").LocalPlayer
@@ -8,16 +9,22 @@ local env = getgenv()
 
 local cfg = Core.config.ability or {}
 Core.config.ability = cfg
-for k, v in { normal = false, smart = false, rules = {}, gap = 12 } do if cfg[k] == nil then cfg[k] = v end end
+for k, v in { normal = false, smart = false, gap = 12 } do if cfg[k] == nil then cfg[k] = v end end
+cfg.rules = nil -- the per-unit rule dropdowns are gone: a selected unit uses the rule built for it
 
 local Abilities = {}
 local function alive() return env.ZenoHub == Hub end
 
-local NORMAL = "Normal (not smart)"
-local RULES = { NORMAL, "Buff chain", "Rotation (spaced)", "Meter rotation", "Enemy in range", "Boss in range" }
-local DEFAULT = { erwin = "Buff chain", wendy = "Buff chain", leafa_evolved = "Buff chain", rukia_bankai_evolved = "Meter rotation",
-    homura_evolved = "Rotation (spaced)" }
-local function ruleOf(id) return cfg.rules[id] or DEFAULT[id] or "Enemy in range" end
+-- The units a smart rule is built for, in dropdown order, and the rule each uses.
+local SMART_ORDER = { "erwin", "wendy", "leafa_evolved", "homura_evolved", "rukia_bankai_evolved" }
+local SMART = { erwin = "Buff chain", wendy = "Buff chain", leafa_evolved = "Buff chain", homura_evolved = "Rotation (spaced)",
+    rukia_bankai_evolved = "Meter rotation" }
+-- First load of this option: select all of them, which is what the old single toggle did for these units.
+if cfg.smart_units == nil then
+    cfg.smart_units = {}
+    for _, id in SMART_ORDER do cfg.smart_units[id] = true end
+end
+local function smartOn(id) return cfg.smart == true and cfg.smart_units[id] == true end
 
 local defs = Game.data("Units")
 
@@ -48,34 +55,38 @@ local function equippedWait()
 end
 local equippedIds = equippedWait()
 
--- Smart handles a unit when Smart is on and its rule is not Normal (the macro skips its ability steps then).
+-- Smart handles a unit when Smart is on and the unit is selected (the macro skips its ability steps then).
 function Abilities.handles(u)
     local st = u and u:FindFirstChild("_stats")
-    return cfg.smart and st and st:FindFirstChild("id") and ruleOf(st.id.Value) ~= NORMAL and true or false
+    return st and st:FindFirstChild("id") and smartOn(st.id.Value) or false
 end
 
 -- UI
 local Tabs = Hub.UI and Hub.UI.Tabs
 if Tabs then
     local box = Tabs.Game:AddLeftGroupbox("Abilities", "zap")
-    box:AddToggle("AbilitySmart", { Text = "Smart Auto Ability", Tooltip = "Casts each equipped unit's ability by its rule below.", Default = cfg.smart, Callback = function(v) cfg.smart = v Core.save_config() end })
-    box:AddToggle("AbilityNormal", { Text = "Normal Auto Ability", Tooltip = "Casts ready abilities of units Smart does not handle.", Default = cfg.normal, Callback = function(v) cfg.normal = v Core.save_config() end })
-    box:AddLabel("Buff chain: waits for 4 copies, then casts them at 0, 2, 30, 32 s per cooldown (more than 4: only 4 cast). Rotation (spaced): copies take turns, cooldown / copies apart but at least Min gap, only with an enemy in range (timestop / stun units). Meter rotation: one on at a time, switch before the bar runs out.", true)
-    box:AddSlider("AbilityGap", { Text = "Rotation Min gap (s)", Tooltip = "Effect length + how long enemies cannot be hit by it again (game Buffs data: stun 8 s, freeze 10 s). Shadowgirl: 4 s timestop + 8 s = 12.", Default = cfg.gap, Min = 0, Max = 30, Rounding = 1, Callback = function(v) cfg.gap = v Core.save_config() end })
-    for _, id in equippedIds do
-        box:AddDropdown("AbilityRule_" .. id, { Text = defs[id].name, Values = RULES, Default = ruleOf(id), Callback = function(v)
-            cfg.rules[id] = v
-            Core.save_config()
-        end })
+    box:AddToggle("AbilitySmart", { Text = "Smart Auto Ability", Tooltip = "Casts the units selected below by the rule built for each.", Default = cfg.smart, Callback = function(v) cfg.smart = v Core.save_config() end })
+    local names, idByName, picked = {}, {}, {}
+    for _, id in SMART_ORDER do
+        if defs[id] then
+            table.insert(names, defs[id].name)
+            idByName[defs[id].name] = id
+            if cfg.smart_units[id] then table.insert(picked, defs[id].name) end
+        end
     end
-    if #equippedIds == 0 then box:AddLabel("No equipped units found; reopen the hub after equipping.", true) end
+    box:AddDropdown("AbilitySmartUnits", { Text = "Select Smart Units", Tooltip = "Smart Auto Ability only acts on these units.", Values = names, Multi = true, Default = picked, Callback = function(v)
+        cfg.smart_units = {}
+        for name, on in v do if on and idByName[name] then cfg.smart_units[idByName[name]] = true end end
+        Core.save_config()
+    end })
+    box:AddToggle("AbilityNormal", { Text = "Normal Auto Ability", Tooltip = "Casts ready abilities of the hotbar units Smart does not handle.", Default = cfg.normal, Callback = function(v) cfg.normal = v Core.save_config() end })
+    box:AddLabel("Buff chain (Commander, Windsong, Elfy): waits for 4 copies, then casts them at 0, 2, 30, 32 s per cooldown (more than 4: only 4 cast). Rotation (Shadowgirl): copies take turns, cooldown / copies apart but at least Min gap, only with an enemy in range. Meter rotation (Snow Reaper): one on at a time, switch before the bar runs out.", true)
+    box:AddSlider("AbilityGap", { Text = "Rotation Min gap (s)", Tooltip = "Effect length + how long enemies cannot be hit by it again (game Buffs data: stun 8 s, freeze 10 s). Shadowgirl: 4 s timestop + 8 s = 12.", Default = cfg.gap, Min = 0, Max = 30, Rounding = 1, Callback = function(v) cfg.gap = v Core.save_config() end })
 end
 
 if Hub.mode ~= "match" then return Abilities end
 
 -- Runtime ------------------------------------------------------------------------------------------------
-local level = Game.loader().LevelData
-local BOSS = level and level.boss
 -- Only hotbar units: summons (Erwin's aot_generic scouts) also carry an active_attack stat, and casting
 -- them failed twice a second (406 failed calls in one match, 2026-10-23).
 local hotbarIds = {}
@@ -109,7 +120,7 @@ local function ready(u)
     local last = u._stats:FindFirstChild("last_active_cast")
     return not last or tick() >= last.Value + cooldown(u)
 end
-local function enemyNear(u, bossOnly)
+local function enemyNear(u)
     local st = u._stats
     local r = (st:FindFirstChild("range") and st.range.Value or 20) + 2
     local p = u:GetPivot().Position
@@ -118,8 +129,7 @@ local function enemyNear(u, bossOnly)
         local owner = es and es:FindFirstChild("player")
         if owner and owner.Value == nil then
             local h = e:FindFirstChildOfClass("Humanoid")
-            local isBoss = es:FindFirstChild("id") and es.id.Value == BOSS
-            if (not bossOnly or isBoss) and (not h or h.Health > 0) and (e:GetPivot().Position - p).Magnitude <= r then return true end
+            if (not h or h.Health > 0) and (e:GetPivot().Position - p).Magnitude <= r then return true end
         end
     end
     return false
@@ -139,6 +149,42 @@ local function cast(u, why)
     return true
 end
 
+-- Buff timing guard. A cast that lands at (or just before) a copy's buff expiry does not renew that copy and
+-- it then stays bare for ~30 s: seen live 2026-10-25 (cast at the exact expiry, 3 of 4 buffed for 30 s). With
+-- a 60 s cooldown and 30 s buffs there is no slack, so a cast waits while another copy's buff is about to
+-- expire, or is past its expected expiry but still on, and goes right after it turns off.
+local BUFF_KEY = { erwin = "damage_buff__physical", wendy = "damage_buff__magic", leafa_evolved = "damage_buff__magic" }
+local BUFF_LEN = 30 -- Erwin: buff_time = 30 in the buff_on payload; the logged "buff length" lines check it
+local onAt, tracked = {}, {} -- model -> os.clock() its buff turned on (seen); models the chain tracks
+local function buffOn(u)
+    local b = u:FindFirstChild("_buffs")
+    b = b and b:FindFirstChild(BUFF_KEY[u._stats.id.Value] or "")
+    return b ~= nil and b.Value > 0
+end
+task.spawn(function()
+    while alive() do
+        for u in tracked do
+            if u.Parent ~= workspace._UNITS then tracked[u], onAt[u] = nil, nil
+            elseif buffOn(u) then onAt[u] = onAt[u] or os.clock()
+            else
+                if onAt[u] and os.clock() - onAt[u] > 1 then Core.log("buff length", ("%.2f"):format(os.clock() - onAt[u])) end
+                onAt[u] = nil
+            end
+        end
+        task.wait(0.05)
+    end
+end)
+local function holdForExpiry(u, units)
+    for _, o in units do
+        local at = o ~= u and onAt[o]
+        if at then
+            local left = at + BUFF_LEN - os.clock()
+            if left < 0.6 and left > -1.0 then return true end -- gives up 1 s past the estimate (estimate wrong)
+        end
+    end
+    return false
+end
+
 -- Buff chain per unit id: 4 copies, pair casts 2 s apart, second pair 30 s after the first; the next cycle
 -- starts one period (max cooldown of the 4, at least 60 s) after the first cast. Waits for readiness.
 local OFFSETS = { 0, 2, 30, 32 }
@@ -151,6 +197,7 @@ local function runChain(id, units)
     local function uid(u) return tostring(u:GetAttribute("_SPAWN_UNIT_UUID") or u:GetDebugId()) end
     table.sort(units, function(a, b) return uid(a) < uid(b) end)
     local four = { table.unpack(units, 1, 4) }
+    for _, u in four do tracked[u] = true end
     local key = table.concat({ uid(four[1]), uid(four[2]), uid(four[3]), uid(four[4]) }, "|")
     local c = chains[id]
     if not c or c.key ~= key then
@@ -174,7 +221,7 @@ local function runChain(id, units)
     end
     local u = c.units[c.step]
     local due = c.anchor and c.anchor + OFFSETS[c.step] or 0
-    if os.clock() >= due and ready(u) and cast(u, "chain " .. c.step) then
+    if os.clock() >= due and ready(u) and not holdForExpiry(u, c.units) and cast(u, "chain " .. c.step) then
         if c.step == 1 then c.anchor = os.clock() end -- offsets count from the real first cast
         c.step += 1
         if c.step > 4 then
@@ -248,15 +295,14 @@ task.spawn(function()
                 table.insert(byId[id], u)
             end
             for id, units in byId do
-                local rule = ruleOf(id)
                 local ok, err = pcall(function()
-                    if not cfg.smart or rule == NORMAL then
-                        if cfg.normal then for _, u in units do if ready(u) then cast(u, "normal") end end end
-                    elseif rule == "Buff chain" then runChain(id, units)
-                    elseif rule == "Rotation (spaced)" then runRotation(id, units)
-                    elseif rule == "Meter rotation" then runMeter(units)
-                    elseif rule == "Enemy in range" or rule == "Boss in range" then
-                        for _, u in units do if ready(u) and enemyNear(u, rule == "Boss in range") then cast(u, rule) end end
+                    if smartOn(id) then
+                        local rule = SMART[id]
+                        if rule == "Buff chain" then runChain(id, units)
+                        elseif rule == "Rotation (spaced)" then runRotation(id, units)
+                        else runMeter(units) end
+                    elseif cfg.normal then
+                        for _, u in units do if ready(u) then cast(u, "normal") end end
                     end
                 end)
                 if not ok then Core.log("ERROR ability", id, err) end
