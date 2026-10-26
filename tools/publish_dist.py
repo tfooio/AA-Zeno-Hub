@@ -65,3 +65,6 @@ else:
 if "--push" in sys.argv:
     subprocess.check_call(["git", "push", "-u", "origin", "main"], cwd=ROOT)
 print("local clone:", os.path.abspath(ROOT))
+# Last step: re-sync the executor's Dev mirror (what autoexec loads) so this machine runs the same code it just published.
+if os.name == "nt":
+    subprocess.call(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join("tools", "sync.ps1")])

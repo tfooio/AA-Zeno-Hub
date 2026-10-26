@@ -26,3 +26,10 @@ Discord embed per match (result, rewards, drops), URL per account, test button.
 
 ## Files touched
 `src/webhook.lua`, `loader.lua`.
+
+## Proper names (2026-10-26, user: show proper names, not ids)
+- Embeds translate ids with the game's own data (`Items[id].name`, `Units[id].name`, `Maps[id].name`): `reroll_stat_all` = Stat Cube, `dungeon_key` = Dungeon Run Key, `dungeon_money__MOCK` = Money (Dungeon), `kai_planet` = Sacred Planet. Not in the data and named by hand: `gems`, `gold`, `units`, `GemsLegacy` (Legacy Gems), `AprilCoins` (April Coins). Anything unknown is made readable (`some_item_id` becomes Some Item Id).
+- Title: `Victory - <map name> - <level name>` (e.g. Victory - Planet Greenie - Act 1; Victory - Sand Village - Dungeon Room (Depth 5)). Mode field = stage type / difficulty, from `rec.stage` (new in the run record, `Game.stage`); older records fall back to the mode text. Dungeon rooms (name starts with "Dungeon Room") show as Dungeon Run. Damage is shortened (30.4M, 1.9B); the same drop seen twice is added up.
+- Chest embeds: `<id> x<n>` and `<id> +<n>` lines are translated; the `unit <id>` line becomes the unit's name. The log files keep ids.
+- Checked by building every kind of embed from the user's real records and reading the text back; nothing was sent to Discord.
+
