@@ -30,7 +30,7 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 | 12 | Lobby tab: claimers, shop, summons, inventory | Lobby | planned |
 | 13 | Dungeon + Dungeon Run + Assassin Contract + Portal joiners | Joiner | partial: Dungeon Run built, see features/dungeon.md |
 | 14 | Misc, Settings, failsafe, config import/export | Misc, Settings | planned |
-| 15 | Hosted build for friends | — | built locally (tools/publish_dist.py); public repo tfooio/zeno-hub-dist not created yet |
+| 15 | Hosted build for friends | — | done: public repo tfooio/zeno-hub-dist, one-line loadstring (tools/publish_dist.py --push to update) |
 | 16 | Goal farming (relics, crafting recipes) | our extra | later |
 
 ## Full feature checklist (mirrors Nousigi)
