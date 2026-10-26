@@ -28,7 +28,7 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 | 10 | Auto Erwin / Wendy / Elfy + Smart Auto Ability | Game: Abilities | done (Erwin chain and Shadowgirl rotation verified; Wendy, Elfy, Snow Reaper not run) |
 | 11 | Auto Play (no macro) | Auto Play | planned |
 | 12 | Lobby tab: claimers, shop, summons, inventory | Lobby | planned |
-| 13 | Dungeon + Dungeon Run + Assassin Contract + Portal joiners | Joiner | planned |
+| 13 | Dungeon + Dungeon Run + Assassin Contract + Portal joiners | Joiner | planned (Dungeon Run: discovery, see features/dungeon.md) |
 | 14 | Misc, Settings, failsafe, config import/export | Misc, Settings | planned |
 | 15 | Hosted build for friends | — | planned |
 | 16 | Goal farming (relics, crafting recipes) | our extra | later |

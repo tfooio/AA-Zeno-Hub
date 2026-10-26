@@ -35,6 +35,19 @@ local function equipped()
     return out
 end
 
+-- In a match the hotbar (GUIService) is ready a few seconds after the hub loads and profile_data is nil
+-- there, so a single read at load saw nothing and the unit rows never appeared (user, 2026-10-25): wait.
+local function equippedWait()
+    local tries = Hub.mode == "match" and 30 or 1
+    for i = 1, tries do
+        local ok, ids = pcall(equipped)
+        if ok and #ids > 0 then return ids end
+        if i < tries then task.wait(1) end
+    end
+    return {}
+end
+local equippedIds = equippedWait()
+
 -- Smart handles a unit when Smart is on and its rule is not Normal (the macro skips its ability steps then).
 function Abilities.handles(u)
     local st = u and u:FindFirstChild("_stats")
@@ -49,14 +62,13 @@ if Tabs then
     box:AddToggle("AbilityNormal", { Text = "Normal Auto Ability", Tooltip = "Casts ready abilities of units Smart does not handle.", Default = cfg.normal, Callback = function(v) cfg.normal = v Core.save_config() end })
     box:AddLabel("Buff chain: waits for 4 copies, then casts them at 0, 2, 30, 32 s per cooldown (more than 4: only 4 cast). Rotation (spaced): copies take turns, cooldown / copies apart but at least Min gap, only with an enemy in range (timestop / stun units). Meter rotation: one on at a time, switch before the bar runs out.", true)
     box:AddSlider("AbilityGap", { Text = "Rotation Min gap (s)", Tooltip = "Effect length + how long enemies cannot be hit by it again (game Buffs data: stun 8 s, freeze 10 s). Shadowgirl: 4 s timestop + 8 s = 12.", Default = cfg.gap, Min = 0, Max = 30, Rounding = 1, Callback = function(v) cfg.gap = v Core.save_config() end })
-    local ok, ids = pcall(equipped)
-    for _, id in ok and ids or {} do
+    for _, id in equippedIds do
         box:AddDropdown("AbilityRule_" .. id, { Text = defs[id].name, Values = RULES, Default = ruleOf(id), Callback = function(v)
             cfg.rules[id] = v
             Core.save_config()
         end })
     end
-    if not ok or #ids == 0 then box:AddLabel("No equipped units with an ability found; reopen the hub after equipping.", true) end
+    if #equippedIds == 0 then box:AddLabel("No equipped units found; reopen the hub after equipping.", true) end
 end
 
 if Hub.mode ~= "match" then return Abilities end
@@ -67,6 +79,7 @@ local BOSS = level and level.boss
 -- Only hotbar units: summons (Erwin's aot_generic scouts) also carry an active_attack stat, and casting
 -- them failed twice a second (406 failed calls in one match, 2026-10-23).
 local hotbarIds = {}
+for _, id in equippedIds do hotbarIds[id] = true end
 task.spawn(function()
     for _ = 1, 30 do
         local ok, ids = pcall(equipped)
@@ -144,16 +157,20 @@ local function runChain(id, units)
         -- New chain: give the slots (0, 2, 30, 32 s) to the copies in the order they become ready and start
         -- at the earliest time every copy is ready for its slot. With period = cooldown, a copy that started
         -- late would otherwise stay late every cycle.
-        local function readyAt(u)
+        -- One time per copy, taken once: a comparator that reads the clock is inconsistent for copies that
+        -- are all ready now (fresh, never cast) and makes table.sort throw "invalid order function".
+        local now = os.clock()
+        local at = {}
+        for _, u in four do
             local last = u._stats:FindFirstChild("last_active_cast")
-            return math.max(os.clock(), last and os.clock() + (last.Value + cooldown(u) - tick()) or os.clock())
+            at[u] = math.max(now, last and now + (last.Value + cooldown(u) - tick()) or now)
         end
-        table.sort(four, function(a, b) return readyAt(a) < readyAt(b) end)
-        local anchor = os.clock()
-        for i, u in four do anchor = math.max(anchor, readyAt(u) - OFFSETS[i]) end
+        table.sort(four, function(a, b) return at[a] < at[b] end)
+        local anchor = now
+        for i, u in four do anchor = math.max(anchor, at[u] - OFFSETS[i]) end
         c = { units = four, key = key, step = 1, anchor = anchor }
         chains[id] = c
-        Core.log("buff chain", id, ("starts in %.1fs"):format(anchor - os.clock()))
+        Core.log("buff chain", id, ("starts in %.1fs"):format(anchor - now))
     end
     local u = c.units[c.step]
     local due = c.anchor and c.anchor + OFFSETS[c.step] or 0
