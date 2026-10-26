@@ -27,7 +27,7 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 | 9 | Game tab: sell, leave, modifier, performance | Game | done; Performance Mode added 2026-10-26, untested in a match (Unit Statistics, Manual Modified not built) |
 | 10 | Auto Erwin / Wendy / Elfy + Smart Auto Ability | Game: Abilities | done (Erwin chain and Shadowgirl rotation verified; Wendy, Elfy, Snow Reaper not run) |
 | 11 | Auto Play (no macro) | Auto Play | done 2026-10-25 (place order / wave / limit, positions, upgrades; verified story infinite, raid, dungeon room; see features/auto-play.md for what is not built) |
-| 12 | Lobby tab: claimers, shop, summons, inventory | Lobby | planned |
+| 12 | Lobby tab: claimers, shop, summons, inventory | Lobby | built 2026-10-26, tested live (see features/lobby-tab.md); not built: Highlight obtainable Units, Team (Auto Equip Macro's Units) |
 | 13 | Dungeon + Dungeon Run + Assassin Contract + Portal joiners | Joiner | partial: Dungeon Run built, see features/dungeon.md |
 | 14 | Misc, Settings, failsafe, config import/export | Misc, Settings | planned |
 | 15 | Hosted build for friends | — | done: public repo tfooio/zeno-hub-dist, one-line loadstring (tools/publish_dist.py --push to update) |
