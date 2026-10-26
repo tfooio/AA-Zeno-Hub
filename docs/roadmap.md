@@ -41,7 +41,7 @@ Mark each row done in the feature's chat. `Own` = extra we add.
 - Claimer: Auto Claim Quest, Auto Accept Daily Mission, Auto Claim Level Milestone, Auto Claim Battlepass
 - Shop: Auto Gold Shop (+ Select Buy Item)
 - Visual Inventory: Fake Trait Reroll GUI (local preview only), Highlight obtainable Units
-- Inventory: Auto Open Star (Capsule), Auto Equip Best
+- Inventory: Auto Open Star (Capsule). Auto Equip Best is dropped (user, 2026-10-25); Auto Equip Macro's Units goes in a Lobby "Team" section instead (see Macro Importer/Exporter)
 - Auto Summon Banner: Unselect if Summoned, Teleport Lobby new Banner, Select Auto Sell Rarity (Summon)
 - Auto Summoner Special / Legacy (+ Auto Exchange Legacy Gem Amount) / Event (+ Select Banner)
 
