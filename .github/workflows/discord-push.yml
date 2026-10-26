@@ -1,0 +1,30 @@
+# Posts every push to main to a Discord channel (commit subject + body per commit).
+# Needs the repo secret DISCORD_WEBHOOK (Settings > Secrets and variables > Actions). Never put the URL in the repo.
+name: Discord push notice
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post to Discord
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          COMMITS: ${{ toJSON(github.event.commits) }}
+          REPO: ${{ github.repository }}
+          PUSHER: ${{ github.event.pusher.name }}
+          COMPARE: ${{ github.event.compare }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then echo "::warning::DISCORD_WEBHOOK secret is not set, skipping"; exit 0; fi
+          jq -n --argjson commits "$COMMITS" --arg repo "$REPO" --arg pusher "$PUSHER" --arg url "$COMPARE" '
+            def body: (.message | split("\n")[1:] | map(select(startswith("Co-Authored-By:") | not)) | join("\n") | gsub("^\\s+|\\s+$"; ""));
+            {embeds: [{
+              title: "\($commits | length) new commit\(if ($commits | length) == 1 then "" else "s" end) pushed",
+              url: $url,
+              color: 5793266,
+              description: ($commits | map("**" + (.message | split("\n")[0]) + "** (`" + .id[0:7] + "`)" + (if body == "" then "" else "\n" + body end)) | join("\n\n") | .[0:3900]),
+              footer: {text: "\($repo) by \($pusher)"}
+            }]}' | curl -sS -f -H 'Content-Type: application/json' -d @- "$WEBHOOK"
