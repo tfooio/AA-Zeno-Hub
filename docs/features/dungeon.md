@@ -1,6 +1,6 @@
 # Dungeon Run
 
-Status: built 2026-10-25 (`src/dungeon.lua`), tested live through hoard, shop, shop+chest rooms, one lost match and entering rooms from the match end screen. Shrine, chest-open, final boss, death and `dungeon_start` not seen yet; the code handles them from the game's own client logic and logs the first raw state of each (`dungeon first ...` in the log).
+Status: built 2026-10-25 (`src/dungeon.lua`), verified live through a full 20-depth run (hoard, shop, chest, final boss, chest opening, Finish, auto restart). Shrine and death not seen yet; the code handles them from the game's own client logic and logs the first raw state of each (`dungeon first ...` in the log).
 
 ## Goal
 Dungeon Run automation (Nousigi "Dungeon Run Joiner" options): Auto Join Dungeon Run, Auto Start Dungeon, room pick priority, Auto Buy Dungeon Shop (item priority), Auto Accept Shrine / decline shrine curse, Open All Chest after Depth. Roadmap #13 (Dungeon Run part).
@@ -64,16 +64,43 @@ Rebuilt from the game's own client code and remotes. The friend's script (MoonSe
 - Room presets (Dungeon tab, Room Priority box, own "Apply Room Preset" button; separate from the shop Run Preset): Chests & Shrines (default), Power Up (items), Safe, Cursed (hard). Applying sets `cfg.rooms` and the 8 Priority dropdowns; each slot can still be changed by hand.
 - A failed action backs off 15 s so the joiner loop does not spam.
 
+## Verified live, full run to the end (2026-10-26, Auto Play session's account)
+- Depth 20 (Final Boss + Open Chest): after the win the module opened all 12 stored chests (rare first), saw "Dungeon Complete!", sent Finish (`dungeon_continue_shop`), then went to the lobby with no chest left closed. The next run started by itself 0 s later from the lobby joiner (Auto Start Dungeon): `dungeon_start` uses one Dungeon Run Key (key count -1) and enters depth 1.
+- A shop bought the Philosopher's Stone through the module (`dungeon_buy_shop`), which converted all 12 stored chests to rare ones. So module buys work.
+- Rewards seen in the lobby diff of one full run: `star_remnant_limited` +30, gems +5850, `reroll_stat_all` +9, `reroll_stat_specific` +3, one key used. A reward is lost when its inventory cap is full ("Capacity for Cursed Token is full! (20/20)"): spend capped items.
+- A lost match at depth 18 cost a heart (5 -> 4), and the retry was won; lives return to 5 after a finished run's restart.
+
 ## UNVERIFIED
-- What `dungeon_start` costs (key? where stored?) and whether it can be called while `_started`.
-- The `_dead` state (0 hearts), and the final room (`_finished`, `BOSS_FINAL`) and what it pays.
-- Exact shape of `current_shops[1].data` for shop (read it live when a shop is open) and shrine (list of `{_t = "Item", id}`; one curse or several; what Yes grants).
-- What curses / shrines do to the reward (game text only says shrines give stronger curses 'at a chance to greatly boost your rewards'; the server computes it).
-- Chest-open room (`OPEN_CHEST`, every 5 depths): reward format, one chest per `dungeon_open_chest` call, the rare flag (`true`).
-- Whether buying actually works through the module (`dungeon_buy_shop(index)` was only used by hand; the module has not had enough coins yet).
+- The `_dead` state (0 hearts) and what a death screen looks like.
+- Shrine room data shape (list of `{_t = "Item", id}`; one curse or several; what Yes grants) and what curses / shrines do to the reward (game text only says shrines give stronger curses 'at a chance to greatly boost your rewards').
+- Whether `dungeon_start` can be called while `_started`.
 
 ## Open questions
 - Which team and macro to use in the dungeon matches (a dungeon-specific macro or the map's stage macro)?
 
 ## Files touched
 None in `src/` yet. Probe logger: `workspace\ZenoProbe\dungeon_spy.lua` (not committed).
+
+## Chests at the last room (2026-10-25, user request)
+- The game's own Finish prompt (`_finished` true, "You are at the last Room of the Dungeon! Make sure you open all your Chests before leaving") means unopened chests are lost when the run ends. `chests()` now treats `_finished` as "open everything" whatever Open All Chest after Depth says (0 = off only applies to the earlier chest rooms), retries failed opens (4 in a row) and does not send `dungeon_continue_shop` (Finish) while any chest is left. The `game_finished` handler also keeps calling `next_room()` for up to about 5 minutes while `_finished` and chests are left before it goes back to the lobby, and notifies if some could not be opened. VERIFIED live 2026-10-26 (see below); the earlier chest-open rooms (depth 5/10/15) still follow the depth setting.
+
+## Overnight run 2026-10-25/26 (user, GamingBros_YT, Auto Start Dungeon on)
+- Result from the log: one full run, depths 1 to 20, 15 wins in a row (about 8 min each, 0 refused placements, Smart upgrades 48 to 56 per match). Last room: `dungeon chest room depth 20 last true open true chest 7 rare 3`, then 3 rare + 7 normal `dungeon_open_chest` calls (each answers `nil`, but every one changed the profile, so all 10 were consumed) and `dungeon_continue_shop` (Finish) at 01:37:24.
+- Then nothing for 7.5 h: the hub sat in the finished match (Auto Return Lobby is off), and when the lobby loaded the Dungeon Run joiner threw `dungeon.lua:83 invalid value (nil) at index 1 in table for 'concat'` every 3 s: `sig()` joined `_resources` fields that are nil once the run is over (`dungeon_data = {}`), so `dungeon_start` for the next run was never sent. Fixed: `sig()` stringifies the fields; a finished run (`_started` false, not dead) now goes back to the lobby on its own.
+- What the 10 chests gave is UNKNOWN: the calls return nothing and no reward event was logged. `chests()` now logs every server event while chests open (`dungeon chest event ...`), the `dungeon_key` count before and after, and waits 2 s before Finish. The user saw no new rewards and `dungeon_key = 10` in the inventory afterwards (before: unknown; if each chest costs a key, 20 before).
+
+## Chests: rule, logger, webhook (2026-10-26, user)
+- Rule (user): chests are only opened after beating the last room (`_finished`), because the luck multiplier is highest then; chest rooms on the way only keep them. The depth slider is gone: toggle `Open All Chests at the End` (`chest_end`, default on; off = never open).
+- Logger: `Data/dungeon_chests.log`, JSON lines. `kind=opened` right after Finish (depth, normal/rare counts, luck, items held, `dungeon_key` before/after, every server event seen while opening) and `kind=rewards` in the next lobby visit (inventory diff against the snapshot `Data/dungeon_inv.json` taken at the previous lobby visit: items, units, gems, gold). `Core.config.joiner.dungeon.pending_chests` carries the marker between the two.
+- Webhook: Webhook tab > Notification > `Dungeon Chest Opened` (default on) sends both records as embeds (`dungeon_chests` event).
+- The inventory has `star_remnant_limited` (the likely "remnants"): 2 at the 2026-10-26 09:18 snapshot, so the next run's diff shows what the chests gave. Verified live 2026-10-26: that run gave `star_remnant_limited` +30 (and gems, rerolls).
+
+## Room priority without Open Chest / Final Boss (2026-10-26)
+- Logged picks show that every room offered at depth 5, 10 and 15 carries the Open Chest flag (e.g. `Shop+Curse+Rare Chest+Open Chest | Chest+Open Chest | Curse+Rare Chest+Open Chest (depth 5)`) and depth 20 offers only `Final Boss+Open Chest`: both flags describe the depth, not a choice, so ranking them did nothing. The default order and the four room presets now hold only the six real choices (Rare Chest, Chest, Shrine, Shop, Hoard, Curse), the priority box has six slots, and a saved order on an account is cleaned of "6"/"5" once at load (the rest keeps its order).
+
+## Last room, unattended (2026-10-26, user left the PC)
+- Last room = `_finished` or depth >= `NUM_ROOMS` (20). After its win the handler calls `next_room(true)` (noStart): `chests()` opens every chest (rare first), waits 2 s, sends Finish, and `next_room` then returns "run finished" instead of calling `dungeon_start` from inside the match (without noStart the fixed `sig()` would have started the next run from the match). Then a guard loop keeps calling `next_room(true)` every 5 s while `_finished` and chests are left ("no data" is never read as "no chests"; 5 minutes of failing = `kind=stuck` record, webhook alert, notification); only then `teleport_back_to_lobby` (Auto Return Lobby on or the run is over). The lobby joiner starts the next run (`dungeon_start`, Auto Start Dungeon on). A `dungeon state heartbeat ...` line goes to the log every 60 s (lives, money, stored chests, finished). Verified live 2026-10-26.
+
+## Verified live 2026-10-26: the last room and the chests
+- Run 2 reached depth 20 at 12:22 (one depth-18 loss, lives 5 to 4, won on the retry after the upgrade-stall fix, see decisions.md). Depth 19's shop bought `philospher_stone`: all 12 stored chests became rare (0 normal, 12 rare). Boss won 12:32:07; 12:32:10 `last room finished, chests 12 stored`; 12 `dungeon_open_chest true` calls (each answers nil; each fires a `show_unit_and_item_rewards` event); 12:32:30 `Dungeon Complete!` and Finish; 12:32:33 `nothing to enter: run finished`, `back to lobby`; lobby loaded 12:32:37; `dungeon_start -> true` 12:32:47 and depth 1 entered: the loop is closed. Lobby report: `dungeon_key -1, reroll_stat_all +9, reroll_stat_specific +3, star_remnant_limited +30, gems +5850`.
+- Chest rewards come as `show_unit_and_item_rewards(items, units, ..., {new_resources})`; one chest gave 450 gems (twice), 3 reroll_stat_all, 5 star_remnant_limited ... The event `show_message("Capacity for Cursed Token is full! (20/20)", "Error")` appeared once: a reward was lost to a full inventory cap (spend Cursed Tokens). `Game.profile()` is nil in a match, so the key count before/after in the match log is `nil`; the lobby diff shows the key used (-1 per run). The chest record now carries `rewards` and `messages` built from those events (the first 80 raw events were mostly fight noise).

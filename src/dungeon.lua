@@ -9,7 +9,9 @@ local env = getgenv()
 local function alive() return env.ZenoHub == Hub end
 
 -- Room order is the user's (2026-10-25: chests and shrines first), best first; shop, shrine and curse lists are the friend's.
-local ROOM_DEFAULT = { "6", "3", "4", "7", "1", "2", "5", "0" }
+-- "Open Chest" (6) and "Final Boss" (5) are not choices: every room offered at depths 5, 10 and 15 carries Open Chest, and depth 20 is the boss room alone.
+-- They stay in the dropdowns but are left out of the order, where they would only rank the same flag in every room.
+local ROOM_DEFAULT = { "3", "4", "7", "1", "2", "0" }
 local ROOM_LABEL = { ["5"] = "Final Boss", ["6"] = "Open Chest", ["3"] = "Rare Chest", ["1"] = "Shop", ["7"] = "Shrine", ["4"] = "Chest", ["2"] = "Hoard", ["0"] = "Curse" }
 local BUY_ORDER = { "gold_branch", "gold_mask", "gold_shroom", "genie_lamp", "tome", "belt", "mage_coat", "hook", "hook2", "icebane",
     "hammer_legendary", "moon_fragment", "philospher_stone", "scythe", "stormbringer", "sword1", "sword2", "sword3", "boots", "bow3",
@@ -21,7 +23,7 @@ local joiner = Core.config.joiner or {}
 Core.config.joiner = joiner
 local cfg = joiner.dungeon or {}
 joiner.dungeon = cfg
-local defaults = { enable = false, start = false, shrine = false, chest_depth = 20, rooms = ROOM_DEFAULT, buy = set(BUY_ORDER), buy_order = BUY_ORDER, decline = set(DECLINE_DEFAULT), preset = "Balanced", room_preset = "Chests & Shrines" }
+local defaults = { enable = false, start = false, shrine = false, chest_depth = 20, chest_end = true, rooms = ROOM_DEFAULT, buy = set(BUY_ORDER), buy_order = BUY_ORDER, decline = set(DECLINE_DEFAULT), preset = "Balanced", room_preset = "Chests & Shrines" }
 for k, v in defaults do if cfg[k] == nil then cfg[k] = type(v) == "table" and table.clone(v) or v end end
 
 
@@ -40,12 +42,12 @@ local PRESETS = {
 local PRESET_NAMES = {}
 for _, p in PRESETS do table.insert(PRESET_NAMES, p.name) end
 
--- Room presets: type ids best first ("6" Open Chest, "3" Rare Chest, "4" Chest, "7" Shrine, "1" Shop, "2" Hoard, "5" Final Boss, "0" Curse).
+-- Room presets: type ids best first ("3" Rare Chest, "4" Chest, "7" Shrine, "1" Shop, "2" Hoard, "0" Curse).
 local ROOM_PRESETS = {
-    { name = "Chests & Shrines", order = ROOM_DEFAULT, note = "Chest rooms first, then shrines, shop, hoard (the default)." },
-    { name = "Power Up (items)", order = { "1", "2", "6", "3", "4", "7", "5", "0" }, note = "Shop and Hoard first to build the run with items, then chests and shrines." },
-    { name = "Safe", order = { "5", "6", "1", "2", "3", "4", "7", "0" }, note = "Boss, open chest, shop and hoard first; shrines and cursed rooms last (curses make enemies harder)." },
-    { name = "Cursed (hard)", order = { "7", "0", "3", "4", "6", "1", "2", "5" }, note = "Shrines and cursed rooms first, then chests: harder enemies for a chance at better rewards (the effect on rewards is unverified)." },
+    { name = "Chests & Shrines", order = ROOM_DEFAULT, note = "Rare chest and chest rooms first (chests are opened after the last room), then shrines, shop, hoard (the default)." },
+    { name = "Power Up (items)", order = { "1", "2", "7", "3", "4", "0" }, note = "Shop, Hoard and Shrine first to build the run, then chests." },
+    { name = "Safe", order = { "1", "2", "3", "4", "7", "0" }, note = "Shop and hoard first, then chests; shrines and cursed rooms last (curses make enemies harder)." },
+    { name = "Cursed (hard)", order = { "7", "0", "3", "4", "1", "2" }, note = "Shrines and cursed rooms first, then chests: harder enemies for a chance at better rewards (the effect on rewards is unverified)." },
 }
 local ROOM_PRESET_NAMES = {}
 for _, p in ROOM_PRESETS do table.insert(ROOM_PRESET_NAMES, p.name) end
@@ -53,6 +55,17 @@ for _, p in ROOM_PRESETS do table.insert(ROOM_PRESET_NAMES, p.name) end
 local Dungeon = {}
 
 local S
+do
+    local keep, drop = {}, false
+    for _, ty in cfg.rooms do
+        if ty == "6" or ty == "5" then drop = true elseif ty then table.insert(keep, ty) end
+    end
+    if drop then
+        while #keep < #ROOM_DEFAULT do table.insert(keep, false) end
+        cfg.rooms = keep
+        Core.save_config()
+    end
+end
 local function core()
     S = S or Game.loader().load_core_service(script, "DungeonServiceCore")
     return S
@@ -80,7 +93,7 @@ local function has(t, ty) return t and (t[ty] ~= nil or t[tonumber(ty)] ~= nil) 
 local function sig(d)
     local r = d._resources or {}
     local c = d.current_shops and d.current_shops[1]
-    return table.concat({ r.money, r.treasure, r.treasure_gold, #(d._items or {}), #(d.current_shops or {}), c and c._t or "-",
+    return table.concat({ tostring(r.money), tostring(r.treasure), tostring(r.treasure_gold), #(d._items or {}), #(d.current_shops or {}), c and c._t or "-",
         tostring(d._started), tostring(d._dead ~= nil), tostring(d.selected_next and d.selected_next.choice_str), tostring(d._finished) }, "|")
 end
 local function call(name, ...)
@@ -168,20 +181,105 @@ local function shrine(cur)
     end
 end
 
+-- Chests still closed (normal + rare).
+local function chestsLeft(d)
+    local r = d and d._resources or {}
+    return (r.treasure or 0) + (r.treasure_gold or 0)
+end
+
+-- Opens every stored chest, rare first. The last room (`_finished`) always opens them all, whatever Open All Chest after Depth says:
+-- "Finish" ends the run and the game warns that unopened chests are lost. There the room is only finished once none are left.
+local keysBefore
+local function writeChestLog(rec)
+    local path = Core.paths.data .. "/dungeon_chests.log"
+    local line = game:GetService("HttpService"):JSONEncode(rec) .. "\n"
+    pcall(function() if isfile(path) then appendfile(path, line) else writefile(path, line) end end)
+end
+local function keyCount()
+    local pd = Game.profile()
+    local n = pd and pd.inventory and pd.inventory.normal_items and pd.inventory.normal_items.dungeon_key
+    return n
+end
 local function chests(d)
-    local want = cfg.chest_depth > 0 and depth() >= cfg.chest_depth
-    Core.log("dungeon chest room depth", depth(), "open", want, "chest", d._resources.treasure, "rare", d._resources.treasure_gold)
+    local last = d._finished == true or depth() >= (core().NUM_ROOMS or 20)
+    local want = last and cfg.chest_end ~= false -- only after the last room: that is when the luck multiplier is highest
+    local conns, events = {}, {}
+    local tally = { items = {}, res = {}, units = {}, messages = {} } -- what the chests gave, from the server's reward events
+    local normal0, rare0, luck, itemIds = d._resources.treasure or 0, d._resources.treasure_gold or 0, nil, {}
+    if want then
+        pcall(function() luck = core().calculate_luck_multiplier(d) end)
+        for _, it in d._items or {} do table.insert(itemIds, it.id) end
+        -- the opens return nothing: record every event the server sends meanwhile, to see what the chests gave
+        local logged = 0
+        for _, ev in game:GetService("ReplicatedStorage").endpoints.server_to_client:GetChildren() do
+            if ev:IsA("RemoteEvent") then
+                table.insert(conns, ev.OnClientEvent:Connect(function(...)
+                    local args = table.pack(...)
+                    local name = ev.Name
+                    pcall(function()
+                        if name == "show_unit_and_item_rewards" then
+                            for _, it in args[1] or {} do if type(it) == "table" and it.item_id then tally.items[it.item_id] = (tally.items[it.item_id] or 0) + (it.amount or 1) end end
+                            for _, un in args[2] or {} do table.insert(tally.units, type(un) == "table" and tostring(un.unit_id or un.id or dump(un, 2)) or tostring(un)) end
+                            local r6 = args[6]
+                            for _, rr in r6 and r6.new_resources or {} do tally.res[rr.resource] = (tally.res[rr.resource] or 0) + (rr.amount or 0) end
+                        elseif name == "show_message" then
+                            table.insert(tally.messages, tostring(args[1]))
+                        end
+                    end)
+                    -- only the events that say something about the rewards; the fight's effects and buffs are not logged
+                    if name == "show_unit_and_item_rewards" or name == "show_message" or name:find("item") or name:find("unit_added") or name:find("dungeon") and name ~= "dungeon_changed" then
+                        logged += 1
+                        local text = name .. " " .. dump(args, 4):sub(1, 400)
+                        if logged <= 80 then Core.log("dungeon chest event", text) table.insert(events, text) end
+                    end
+                end))
+            end
+        end
+        keysBefore = keyCount()
+        Core.log("dungeon keys before the chests:", tostring(keysBefore))
+    end
+    Core.log("dungeon chest room depth", depth(), "last", last, "open", want, "chest", d._resources.treasure, "rare", d._resources.treasure_gold)
     if want then
         for _, rare in { true, false } do
             local key = rare and "treasure_gold" or "treasure"
-            for _ = 1, 60 do
-                local n = data()._resources[key]
-                if not n or n <= 0 then break end
-                if not (rare and call("dungeon_open_chest", true) or not rare and call("dungeon_open_chest")) then break end
+            local fails = 0
+            for _ = 1, 200 do
+                local nd = data()
+                local n = nd and nd._resources[key]
+                if not n or n <= 0 or fails >= 4 then break end
+                local ok = rare and call("dungeon_open_chest", true) or not rare and call("dungeon_open_chest")
+                if ok then fails = 0 else fails += 1 task.wait(1) end
             end
         end
+        if want and chestsLeft(data()) > 0 then
+            for _, c in conns do c:Disconnect() end
+            Core.log("dungeon: chests still closed in the last room, not finishing yet:", chestsLeft(data()))
+            return
+        end
+    end
+    if want then
+        task.wait(2) -- let the rewards arrive before the room is closed
+        Core.log("dungeon keys after the chests:", tostring(keyCount()))
     end
     call("dungeon_continue_shop")
+    if want then
+        task.wait(3)
+        for _, c in conns do c:Disconnect() end
+        -- one record per run: the chest log file, the webhook, and a marker so the lobby can report what the inventory gained
+        local rec = { kind = "opened", date = os.date("!%Y-%m-%dT%H:%M:%SZ"), user = game:GetService("Players").LocalPlayer.Name, depth = depth(),
+            normal = normal0, rare = rare0, luck = luck, items = itemIds, keys_before = keysBefore, keys_after = keyCount(), events = events }
+        local lines = {}
+        for id, n in tally.items do table.insert(lines, ("%s x%d"):format(id, n)) end
+        for r, n in tally.res do table.insert(lines, ("%s x%d"):format(r, n)) end
+        for _, u in tally.units do table.insert(lines, "unit " .. u) end
+        table.sort(lines)
+        rec.rewards, rec.messages = lines, tally.messages
+        Core.log("dungeon chest rewards (server events):", table.concat(lines, ", "), "| messages:", table.concat(tally.messages, " | "))
+        writeChestLog(rec)
+        Core.emit("dungeon_chests", rec)
+        cfg.pending_chests = { normal = normal0, rare = rare0, luck = luck, depth = depth(), date = rec.date }
+        Core.save_config()
+    end
 end
 
 -- Best of the 1-3 offered rooms by the user's order; a room's score is its best flag, then the sum of its flags.
@@ -212,7 +310,7 @@ local lastPick -- UI label, set below
 
 local backoff = 0
 -- Resolves what the server is waiting on, then returns the room to enter ("1".."3"), or nil + reason.
-function Dungeon.next_room()
+function Dungeon.next_room(noStart)
     if os.clock() < backoff then return nil, "cooling down" end
     for _ = 1, 30 do
         local d = data()
@@ -235,6 +333,7 @@ function Dungeon.next_room()
             local nd = data()
             if nd and sig(nd) == before then backoff = os.clock() + 15 return nil, "room not resolved" end
         elseif not d._started then
+            if noStart then return nil, "run finished" end
             if not cfg.start then return nil, "not started" end
             if not call("dungeon_start") then backoff = os.clock() + 15 return nil, "start refused" end
         else
@@ -260,7 +359,7 @@ function Dungeon.apply_preset(name)
     for _, id in p.focus do add(id) end
     for _, id in BUY_ORDER do add(id) end
     cfg.buy_order, cfg.buy, cfg.preset = order, set(order), name
-    if p.rewards then cfg.shrine, cfg.chest_depth = true, 20 end
+    if p.rewards then cfg.shrine = true end
     Core.save_config()
     Core.log("dungeon preset", name, "buy", table.concat(order, ","))
     return p
@@ -310,21 +409,101 @@ if isDungeon then
         local limit = e == nil and 10 or e and 25 or 0
         while alive() and victory and os.clock() - t < limit and not (data() and data().current_shops and data().current_shops[1]) do task.wait(0.5) end
         trace("finished victory=" .. tostring(victory) .. " expect=" .. tostring(e))
+        -- The last room: the chests are opened (next_room does it), Finish ends the run, and nothing is started from here.
+        local d0 = data()
+        local lastRoom = (d0 and d0._finished == true) or depth() >= (core().NUM_ROOMS or 20)
+        if lastRoom then Core.log("dungeon: last room finished, chests", chestsLeft(d0), "stored") end
         for _ = 1, 3 do
             if not alive() then return end
-            local c, why = Dungeon.next_room()
+            local c, why = Dungeon.next_room(lastRoom)
             if not c then Core.log("dungeon: nothing to enter:", why) break end
             Core.log("dungeon enter", c, "from match")
             Core.save_config()
             pcall(Game.invoke, "dungeon_enter_room", c)
             task.wait(20)
         end
-        if alive() and Core.config.auto and Core.config.auto.lobby then
+        -- Never leave the last room with chests still closed: keep trying for as long as it takes (alert after 5 minutes).
+        local waited, unreadable = 0, 0
+        while alive() do
+            local d = data()
+            if d == nil and unreadable < 12 then -- never read "no data" as "no chests left"
+                unreadable += 1
+                task.wait(5)
+                continue
+            end
+            if not (d and d._finished and chestsLeft(d) > 0) then break end
+            if waited % 12 == 0 then Core.log("dungeon: waiting to open the last chests:", chestsLeft(d), "waited", waited * 5, "s") end
+            if waited == 60 then
+                local rec = { kind = "stuck", date = os.date("!%Y-%m-%dT%H:%M:%SZ"), user = game:GetService("Players").LocalPlayer.Name, depth = depth(),
+                    normal = d._resources.treasure, rare = d._resources.treasure_gold }
+                writeChestLog(rec)
+                Core.emit("dungeon_chests", rec)
+                if Hub.UI then Hub.UI.Library:Notify("Dungeon: chests will not open in the last room, still trying", 10) end
+            end
+            backoff = 0
+            pcall(Dungeon.next_room, true)
+            task.wait(5)
+            waited += 1
+        end
+        local over = data()
+        over = over and not over._started and not over._dead
+        if over then Core.log("dungeon: run finished") end
+        if alive() and ((Core.config.auto and Core.config.auto.lobby) or over) then
             Core.log("dungeon: back to lobby")
             Core.save_config()
             pcall(Game.invoke, "teleport_back_to_lobby")
         end
     end))
+    -- A line every minute: lives, money, stored chests, whether the run is finished.
+    task.spawn(function()
+        while alive() do
+            task.wait(60)
+            if cfg.enable then pcall(trace, "heartbeat wave " .. tostring(workspace:FindFirstChild("_wave_num") and workspace._wave_num.Value)) end
+        end
+    end)
+end
+
+-- Lobby: compare the inventory with the snapshot of the last lobby visit and report what a run with opened chests gained.
+if Hub.mode == "lobby" then
+    task.spawn(function()
+        local pd
+        for _ = 1, 40 do
+            pd = Game.profile()
+            if pd and pd.inventory and pd.inventory.normal_items then break end
+            task.wait(1)
+        end
+        if not (pd and pd.inventory and pd.inventory.normal_items) then return end
+        local snap = { items = {}, gems = pd.gem_amount, gold = pd.gold_amount, units = 0 }
+        for id, n in pd.inventory.normal_items do if type(n) == "number" then snap.items[id] = n end end
+        for _ in pd.collection and pd.collection.owned_units or {} do snap.units += 1 end
+        local path = Core.paths.data .. "/dungeon_inv.json"
+        local HS = game:GetService("HttpService")
+        local ok, prev = pcall(function() return isfile(path) and HS:JSONDecode(readfile(path)) end)
+        local pend = cfg.pending_chests
+        if pend and ok and prev then
+            local gained = {}
+            local ids = {}
+            for id in snap.items do ids[id] = true end
+            for id in prev.items or {} do ids[id] = true end
+            for id in ids do
+                local diff = (snap.items[id] or 0) - ((prev.items or {})[id] or 0)
+                if diff ~= 0 then table.insert(gained, ("%s %s%d"):format(id, diff > 0 and "+" or "", diff)) end
+            end
+            table.sort(gained)
+            if (snap.units or 0) ~= (prev.units or 0) then table.insert(gained, ("units %+d"):format(snap.units - (prev.units or 0))) end
+            if (snap.gems or 0) ~= (prev.gems or 0) then table.insert(gained, ("gems %+d"):format(snap.gems - (prev.gems or 0))) end
+            if (snap.gold or 0) ~= (prev.gold or 0) then table.insert(gained, ("gold %+d"):format(snap.gold - (prev.gold or 0))) end
+            local rec = { kind = "rewards", date = os.date("!%Y-%m-%dT%H:%M:%SZ"), user = game:GetService("Players").LocalPlayer.Name, depth = pend.depth,
+                normal = pend.normal, rare = pend.rare, luck = pend.luck, gained = gained, since = prev.date }
+            writeChestLog(rec)
+            Core.emit("dungeon_chests", rec)
+            Core.log("dungeon chest rewards (inventory change since the last lobby visit):", table.concat(gained, ", "))
+            cfg.pending_chests = nil
+            Core.save_config()
+        end
+        snap.date = os.date("!%Y-%m-%dT%H:%M:%SZ")
+        pcall(writefile, path, HS:JSONEncode(snap))
+    end)
 end
 
 -- UI (own tab; "Dungeon Run" is also a mode in the Joiner tab's priority list)
@@ -335,7 +514,7 @@ if Tabs then
     local run = T:AddLeftGroupbox("Dungeon Run", "skull")
     run:AddToggle("JoinDungeonRun", { Text = "Auto Join Dungeon Run", Tooltip = "Enters the best room of the current run (lobby, and after each dungeon match), and handles shop, shrine and chest rooms.", Default = cfg.enable, Callback = set1("enable") })
     run:AddToggle("DungeonStart", { Text = "Auto Start Dungeon", Tooltip = "Starts a new run when none is active (may use a Dungeon Run Key).", Default = cfg.start, Callback = set1("start") })
-    local chestS = run:AddSlider("DungeonChestDepth", { Text = "Open All Chest after Depth", Tooltip = "In a chest room at or after this depth, open all chests. 0 disables.", Default = cfg.chest_depth, Min = 0, Max = 20, Rounding = 0, Callback = set1("chest_depth") })
+    run:AddToggle("DungeonChestEnd", { Text = "Open All Chests at the End", Tooltip = "After beating the last room (your luck is highest then) every stored chest is opened before leaving. Chest rooms on the way only keep them. Off = chests are never opened.", Default = cfg.chest_end ~= false, Callback = set1("chest_end") })
     lastPick = run:AddLabel("Last pick: -", true)
 
     local labels, byLabel = {}, {}
@@ -351,7 +530,7 @@ if Tabs then
     rooms:AddButton("Apply Room Preset", function()
         local p = Dungeon.apply_room_preset(cfg.room_preset)
         if not p then return end
-        for i, ty in p.order do roomDD[i]:SetValue(ROOM_LABEL[ty]) end
+        for i = 1, #roomDD do roomDD[i]:SetValue(p.order[i] and ROOM_LABEL[p.order[i]] or nil) end
         Hub.UI.Library:Notify(("Room preset applied: %s"):format(p.name))
     end)
     rooms:AddLabel("The room with the best flag by this order is entered; ties go to the room with more good flags. You can still change each slot.", true)
@@ -403,7 +582,7 @@ if Tabs then
             local sel = {}
             for id in cfg.buy do if items[id] then sel[items[id].name] = true end end
             buyDD:SetValue(sel)
-            if p.rewards then shrineT:SetValue(true) chestS:SetValue(20) end
+            if p.rewards then shrineT:SetValue(true) end
             Hub.UI.Library:Notify(("Preset applied: %s"):format(p.name))
         end)
         pre:AddLabel("Applying replaces the Shop selection and its buy order. Room priority and the shrine decline list are not touched.", true)
@@ -426,7 +605,7 @@ if Tabs then
                 "Hoard: coins to spend in shops.",
                 "Shop: after the match, buy up to 3 offered items with coins.",
                 "Chest / Rare Chest: +1 chest (rare chest) to open later.",
-                "Open Chest: checkpoint where all stored chests can be opened.",
+                "Open Chest: a checkpoint every 5 depths (5, 10, 15) that every room of that depth carries, so it is not a choice. The hub keeps the chests stored and opens them all after the last room, when your luck is highest.",
                 "Shrine: offered a curse; accept for a chance at better rewards, or decline.",
                 "Curse: the room carries a curse item that is active in the match.",
                 "Final Boss: the last depth of the run.",
