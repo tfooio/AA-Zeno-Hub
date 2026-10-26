@@ -143,9 +143,17 @@ function modes.mansion()
     return { direct = { "request_start_infinite_tower", t and t.floor_reached or 1, cfg.mansion.hard and "Hard" or "Normal" } }
 end
 
+-- Dungeon Run (src/dungeon.lua): resolves shop / shrine / chest / death, then the room to enter.
+function modes.dungeon()
+    if not Hub.Dungeon then return nil, "no dungeon module" end
+    local room, why = Hub.Dungeon.next_room()
+    if not room then return nil, why end
+    return { direct = { "dungeon_enter_room", room } }
+end
+
 -- UI name -> mode key; cfg.order is the user's priority (first = tried first).
-local MODES = { World = "world", Legend = "legend", Raid = "raid", ["Infinity Mansion"] = "mansion", Challenge = "challenge", ["Daily Challenge"] = "daily" }
-local MODE_NAMES = { "World", "Legend", "Raid", "Infinity Mansion", "Challenge", "Daily Challenge" }
+local MODES = { World = "world", Legend = "legend", Raid = "raid", ["Infinity Mansion"] = "mansion", Challenge = "challenge", ["Daily Challenge"] = "daily", ["Dungeon Run"] = "dungeon" }
+local MODE_NAMES = { "World", "Legend", "Raid", "Infinity Mansion", "Challenge", "Daily Challenge", "Dungeon Run" }
 -- A mode missing from the saved order (new mode, or a cleared slot) goes to the end, so it still runs.
 for _, n in MODE_NAMES do
     if not table.find(cfg.order, n) then
@@ -169,7 +177,8 @@ local function try(mode)
     if plan.direct then
         Core.log("joiner", mode, table.unpack(plan.direct, 2))
         Core.save_config()
-        Game.invoke(table.unpack(plan.direct))
+        local ok2, err = pcall(Game.invoke, table.unpack(plan.direct))
+        if not ok2 then Core.log("ERROR joiner", mode, err) end
         task.wait(20)
         if alive() then Core.log("joiner: no teleport after start", mode) end
         return true

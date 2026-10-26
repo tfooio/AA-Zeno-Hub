@@ -67,6 +67,9 @@ if not ok then Hub.Core.log("ERROR match:", err) end
 ok, err = xpcall(function() Hub.Macro = Hub.require("macro") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR macro:", err) end
 
+ok, err = xpcall(function() Hub.Dungeon = Hub.require("dungeon") end, debug.traceback)
+if not ok then Hub.Core.log("ERROR dungeon:", err) end
+
 ok, err = xpcall(function() Hub.Joiner = Hub.require("joiner") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR joiner:", err) end
 

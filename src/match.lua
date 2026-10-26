@@ -85,6 +85,8 @@ local s2c = game:GetService("ReplicatedStorage"):WaitForChild("endpoints"):WaitF
 table.insert(Hub.connections, s2c:WaitForChild("game_finished").OnClientEvent:Connect(function(result)
     local victory = type(result) == "table" and result.victory
     Core.emit("game_finished", result)
+    -- A dungeon run ends its own matches (src/dungeon.lua): shop / shrine / chest first, then the next room.
+    if Hub.Dungeon and Hub.Dungeon.owns_finish() then return Core.log("game_finished: dungeon module takes over") end
     local chain = Match.finish_chain(victory)
     Core.log("game_finished victory:", victory, "chain:", #chain)
     if #chain == 0 then return end

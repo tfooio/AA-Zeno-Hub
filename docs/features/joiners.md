@@ -1,7 +1,7 @@
 # Joiners (roadmap #8, #13)
 
 ## Status
-Built 2026-10-23 (`src/joiner.lua`): World, Legend, Raid, Infinity Mansion, Challenge, Daily Challenge, Joiner Cooldown, user-set Priority. Each joiner verified live (joined the right level). Not built: Holiday Hunt, Dungeon, Portal, Dungeon Run, Assassin Contract (roadmap #13), matchmaking options.
+Built 2026-10-23 (`src/joiner.lua`): World, Legend, Raid, Infinity Mansion, Challenge, Daily Challenge, Joiner Cooldown, user-set Priority. Each joiner verified live (joined the right level). Dungeon Run: see [dungeon.md](dungeon.md). Not built: Holiday Hunt, Dungeon (Cursed Womb), Portal, Assassin Contract (roadmap #13), matchmaking options.
 
 ## Built (ours)
 - Options in `Core.config.joiner` (hub.json). Lobby loop: after Joiner Cooldown, every 3 s try enabled joiners in **Priority** order (6 dropdowns "Priority 1..6"; a mode missing from the order is filled into an empty slot / the end at load). A joiner that started a match is not retried for 60 s.

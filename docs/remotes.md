@@ -47,7 +47,8 @@ Key lobbies are tagged `key_lobbies` (CollectionService). Level ids look like `n
 | `teleport_back_to_lobby` | none | returns nothing, teleports to lobby |
 | `set_game_finished_vote` | `"next_story"` / `"replay", {item_uuid=portalUuid}` / `"eventcontract", {...}` | from code, not tested |
 | `use_custom_unit_control` | `unitModel, controlName` | from code, not tested |
-| `select_roguelike_option` / `dungeon_enter_room` / `load_team_loadout` | option / `choice_str` / loadout key | from code, not tested |
+| `select_roguelike_option` / `load_team_loadout` | option / loadout key | from code, not tested |
+| `dungeon_start`, `dungeon_enter_room`, `dungeon_buy_shop`, `dungeon_continue_shop`, `dungeon_open_chest`, `dungeon_shrine_accept`, `dungeon_continue_death`, `dungeon_quit` | see [features/dungeon.md](features/dungeon.md) | from code (2026-10-25), not tested. Events `dungeon_changed`, `dungeon_selected_changed`; state `profile_data.dungeon_data` |
 
 ### Match state
 - Money: `LocalPlayer._stats.resource` (start 600 on Namek Act 1), `_stats.resource_rate`.
