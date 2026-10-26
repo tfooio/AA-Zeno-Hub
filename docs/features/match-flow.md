@@ -34,3 +34,9 @@ Unattended matches: auto vote start, auto wave skip, replay / next / lobby after
 
 ## Files touched
 `src/match.lua`, `src/game.lua` (`Game.remote` waits for the endpoint), `loader.lua`.
+
+## Loading failsafe (2026-10-26)
+- `src/match.lua` (lobby and match): if `PlayerGui.Loading` (the game's own "Traveling to..." screen) stays Enabled for `load_timeout` s (default 60, slider 30 to 300, toggle `load_failsafe` on, Misc > Secure), the hub saves its config and calls `TeleportService:Teleport(8304191830)`; retries after another full timeout. TeleportService, not the `teleport_back_to_lobby` remote, because that remote may not answer while the server is stuck.
+- `loader.lua`: separate fixed 60 s guard for Roblox itself never finishing `game.Loaded` (then no module runs, so no config either).
+- Seen stuck 2026-10-26: dungeon room (Ant Kingdom, depth 11) loaded, `_initial_client_ready` and `SERVER_READY` true, wave 0, no character, `Loading` GUI still enabled, Performance Mode on. Cause UNKNOWN (Performance Mode not ruled out). The `Loading` GUI has no script of its own; what closes it is UNVERIFIED.
+- Verified live 2026-10-26: the same `TeleportService:Teleport(8304191830)` call, run from the stuck state, returned the client to the lobby (new job id), and the joiner re-entered the dungeon. The 60 s timer itself was not waited out.
