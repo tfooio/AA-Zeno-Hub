@@ -4,3 +4,4 @@ webhook*.txt
 Config/
 Logs/
 __pycache__/
+dist/

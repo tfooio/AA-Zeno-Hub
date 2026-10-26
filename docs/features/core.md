@@ -29,5 +29,11 @@ Skeleton every feature builds on: loader, folders, log, per-account config, even
 ## Open questions
 - Hosted URL for friends (repo is private; raw GitHub needs a token, so likely a separate public build or gist).
 
+## Friend package (2026-10-26, user: set it up for a friend, same way the user runs it)
+- `python tools/pack_friend.py` builds `dist/ZenoHub-<rev>.zip` from the **last commit** (not the working tree, so another session's half-done edits never ship): `Zeno Hub/Dev/loader.lua`, `src/`, `VERSION.txt`, and `Zeno Hub/README.txt` (needs, install, autoexec line, saved-file locations, update steps). The friend unzips into the executor's `workspace`, then runs `loadstring(readfile("Zeno Hub/Dev/loader.lua"))()`, i.e. the same dev-mode layout the user runs. Nothing is published; `dist/` is gitignored.
+- Checked: no webhook, token or account name in the shipped files; all 13 files compile in the user's client (compile only); first run creates its own folders and a per-account config. NOT done: a real fresh install on another machine or executor, and the hosted build (`BASE_URL`), which would need a public place to serve the files.
+- Needed from the friend's executor: readfile, writefile, appendfile, isfile, isfolder, makefolder, listfiles, delfile, loadstring, game:HttpGet, getgenv, gethui; queue_on_teleport (re-run after teleports); hookmetamethod, newcclosure, checkcaller, getnamecallmethod (macro recording only).
+- First package: 2100f03. The user's own working tree differed for autoplay, dungeon and webhook (uncommitted edits), so the friend got the committed versions of those three.
+
 ## Files touched
 `loader.lua`, `src/core.lua`, `src/game.lua`, `src/ui.lua`, `tools/sync.ps1`, docs.
