@@ -29,7 +29,7 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 | 11 | Auto Play (no macro) | Auto Play | done 2026-10-25 (place order / wave / limit, positions, upgrades; verified story infinite, raid, dungeon room; see features/auto-play.md for what is not built) |
 | 12 | Lobby tab: claimers, shop, summons, inventory | Lobby | built 2026-10-26, tested live (see features/lobby-tab.md); not built: Highlight obtainable Units, Team (Auto Equip Macro's Units) |
 | 13 | Dungeon + Dungeon Run + Assassin Contract + Portal joiners | Joiner | partial: Dungeon Run built, see features/dungeon.md |
-| 14 | Misc, Settings, failsafe, config import/export | Misc, Settings | planned (external relaunch via RAM+Nexus verified 2026-10-26, see features/relaunch.md) |
+| 14 | Misc, Settings, failsafe, config import/export | Misc, Settings | built 2026-10-26 (features/misc-settings.md); match-only parts, real kick and webhook send not run. External relaunch via RAM+Nexus verified (features/relaunch.md) |
 | 15 | Hosted build for friends | — | done: public repo tfooio/zeno-hub-dist, one-line loadstring (tools/publish_dist.py --push to update) |
 | 16 | Goal farming (relics, crafting recipes) | our extra | later |
 
@@ -37,7 +37,7 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 Mark each row done in the feature's chat. `Own` = extra we add.
 
 ### Lobby
-- Misc: Redeem all Codes, Right Click Teleport, Right Click Move, Max Camera Zoom Distance, Open GUI (dropdown)
+- Misc: Redeem all Codes, Right Click Teleport, Right Click Move (not built), Max Camera Zoom Distance, Open GUI (dropdown)
 - Claimer: Auto Claim Quest, Auto Accept Daily Mission, Auto Claim Level Milestone, Auto Claim Battlepass
 - Shop: Auto Gold Shop (+ Select Buy Item)
 - Visual Inventory: Fake Trait Reroll GUI (local preview only), Highlight obtainable Units
