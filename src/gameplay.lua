@@ -14,7 +14,7 @@ local defaults = {
     sell = { enable = false, wave = 0, types = {} },
     sell_farm = { enable = false, wave = 0, types = {} },
     leave = { enable = false, wave = 0 },
-    delete_map = false, boost_fps = false, black_screen = false, performance_mode = false, place_anywhere = false,
+    delete_map = false, boost_fps = false, black_screen = false, performance_mode = false, place_anywhere = true,
     modifier = { enable = false, rank = {}, cap = {} },
 }
 for k, v in defaults do if cfg[k] == nil then cfg[k] = v end end

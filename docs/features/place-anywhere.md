@@ -1,7 +1,7 @@
 # Place Anywhere (Modded Placement)
 
 ## Status
-Built 2026-10-26 (toggle `Game > Placement > Place Anywhere`, `src/gameplay.lua`, default off); the built module itself is UNVERIFIED live (not reloaded yet). The same wrapper, injected by hand, was verified. Discovery done with Goomba Hub + Zeno Hub both executed, infinite mode, account GamingBros_YT.
+Built 2026-10-26 (toggle `Game > Placement > Place Anywhere`, `src/gameplay.lua`, default ON for everyone, user 2026-10-26; an existing saved choice is kept); the built module itself is UNVERIFIED live (not reloaded yet). The same wrapper, injected by hand, was verified. Discovery done with Goomba Hub + Zeno Hub both executed, infinite mode, account GamingBros_YT.
 
 ## Goal
 Toggle that lets a unit be placed on top of another unit and on the road (what Goomba's `Misc.PlaceAnywhere` does).
