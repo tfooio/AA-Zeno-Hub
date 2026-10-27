@@ -60,7 +60,7 @@ Mark each row done in the feature's chat. `Own` = extra we add.
 - Daily Challenge Joiner: Auto Join Daily Challenge (Matchmaking)
 
 ### Game
-- Manual Modified Features: Modded Placement (Place Anywhere), Infinite Range (Full AOE Unit Only) + Target Type + Set Current Standing Position, Griffin Dupe, Fused Hero Dupe, Fuse Vego-Carrot Anchor (dupes are low priority and unreliable: build last, flagged)
+- Manual Modified Features: Modded Placement (Place Anywhere), Infinite Range (Full AOE Unit Only) + Target Type + Set Current Standing Position, Griffin Dupe, Fused Hero Dupe, Fuse Vego-Carrot Anchor (dupes are low priority and unreliable: build last, flagged) [discovery 2026-10-26: features/place-anywhere.md]
 - Gameplay: Auto Vote Start
 - Auto Skip Wave: Auto Skip Wave, Stop Skip at Wave, Select Stage Type
 - Auto Sell: Auto Sell Unit (+ Sell at Wave, Stage Type; skips unsellable), Auto Sell Farm
