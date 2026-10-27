@@ -1,7 +1,7 @@
 # Rejoin / relaunch (roadmap #14 failsafe, outside the game)
 
 ## Status
-Prepared 2026-10-26, NOT active. Needs two manual steps by the user (below). Nothing was tested live: no game client was attached.
+Active and VERIFIED 2026-10-26: the game window was killed at 20:24:49; RAM relaunched it at about 20:26:04 (~75 s: 60 s RelaunchDelay plus scan), Potassium attached by itself, the autoexec loaded the hub in the lobby (log 20:26:06) and Nexus reconnected. Not yet tested: a real disconnect (Nexus 45 s shutdown), or Roblox closing while in a match (RAM relaunches to the lobby place).
 
 ## Why
 A script inside the game cannot restart a client that closed, crashed or lost its executor. Seen 2026-10-26: Roblox still open on the dungeon Defeat screen, Potassium detached (no client), hub not running, nothing pressed Next.
