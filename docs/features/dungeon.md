@@ -74,6 +74,7 @@ Rebuilt from the game's own client code and remotes. The friend's script (MoonSe
 - The `_dead` state (0 hearts) and what a death screen looks like.
 - Shrine room data shape (list of `{_t = "Item", id}`; one curse or several; what Yes grants) and what curses / shrines do to the reward (game text only says shrines give stronger curses 'at a chance to greatly boost your rewards').
 - Whether `dungeon_start` can be called while `_started`.
+- Curse items in `ITEMS` carry only negatives (enemy buffs; `_curse_money` -10% Hoard drops). User (2026-10-27, from memory): a shrine is a trade, a reward for a curse. Room pick therefore does not count a Curse flag as a thing; user is fine with that.
 
 ## Open questions
 - Which team and macro to use in the dungeon matches (a dungeon-specific macro or the map's stage macro)?
