@@ -40,6 +40,8 @@ end
 local function score(o) return depth(o.unit_id) * 1e9 + #(o.traits or {}) * 1e7 + (o.xp or 0) end
 
 Skins.score = score
+Skins.fits = fits -- src/summer.lua (Auto Sell Skins)
+Skins.wearsSummer = function(o) local sk = o.skin and SkinData[o.skin._skin_id] return sk ~= nil and isSummer(sk) end
 
 -- A unit that still has an evolved form gets nothing from a skin (user, 2026-11-02): the skin only counts on evolved units and on units that never evolve.
 local evolvesTo = {}

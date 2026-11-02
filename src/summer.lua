@@ -17,6 +17,7 @@ cfg.needVegito = cfg.needVegito or {} -- weather -> true once it was lost twice 
 cfg.losses = cfg.losses or {} -- weather -> losses in a row
 cfg.tune = cfg.tune or { L = 1 } -- card tuner: how many debuff cards a run takes (raised after a win, lowered after a loss)
 cfg.shop = cfg.shop or { enable = false, keep = 0 } -- Auto Summon Summer Banner: on / Summer Pearls to leave untouched
+cfg.sellSkins = cfg.sellSkins or { enable = false, rarity = { Rare = true } } -- Auto Sell Skins: on / skin rarities to sell
 
 local Summer = {}
 local Units, Weather = Game.data("Units"), Game.data("Weather")
@@ -347,6 +348,55 @@ if LOBBY then
     end)
 end
 
+-- Auto Sell Skins (user, 2026-11-02). The game has no sell for skins, only "Confirm Delete" (delete_unique_items with a list of item uuids, read from its
+-- inventory UI code). Only this event's skins of the ticked rarities, and one copy of a skin is always kept while an owned unit that can wear it
+-- (never a unit that can still evolve) has no summer skin on yet.
+local ITEMS, SKIN = Game.data("Items"), Game.data("Skins")
+local function skinsToSell()
+    local pd = profile()
+    local owned = pd.collection.owned_units
+    local by = {}
+    for _, it in pd.inventory.unique_items do
+        local use = ITEMS[it.item_id] and ITEMS[it.item_id].usage
+        local sk = use and use.type == "apply_skin" and SKIN[use.skin_id]
+        if sk and sk._skin_set == "summer2" and cfg.sellSkins.rarity[sk._skin_rarity] then
+            by[sk.id] = by[sk.id] or { sk = sk, uuids = {} }
+            table.insert(by[sk.id].uuids, it.uuid)
+        end
+    end
+    local list = {}
+    for _, e in by do
+        local needed = false
+        for _, o in owned do
+            if Hub.Skins.fits(e.sk, o.unit_id) and not Hub.Skins.canEvolve(o.unit_id) and not Hub.Skins.wearsSummer(o) then needed = true break end
+        end
+        for i = needed and 2 or 1, #e.uuids do table.insert(list, e.uuids[i]) end
+    end
+    return list
+end
+Summer.skinsToSell = skinsToSell
+function Summer.sellSkins()
+    local list = skinsToSell()
+    local pd = profile()
+    local function have() local n = 0 for _ in pd.inventory.unique_items do n += 1 end return n end
+    for i = 1, #list, 50 do
+        local chunk = { table.unpack(list, i, math.min(i + 49, #list)) }
+        local before = have()
+        call("delete_unique_items", chunk)
+        wait(function() return have() < before end, 4)
+        Core.log("summer: sold skins", #chunk, "items left", have())
+    end
+    return #list
+end
+if LOBBY then
+    task.spawn(function()
+        while alive() do
+            if cfg.sellSkins.enable then local ok, err = pcall(Summer.sellSkins) if not ok then Core.log("ERROR summer sell skins", err) end end
+            task.wait(30)
+        end
+    end)
+end
+
 -- Match: the weather rotates every hour (told by the update log); a replay after the hour changed gets the new weather but the old
 -- team, so go back to the lobby and let the hunt loop equip the right one. UNVERIFIED that the rotation lines up with the hour.
 local hourAtLoad = math.floor(workspace:GetServerTimeNow() / 3600)
@@ -530,6 +580,13 @@ if Tabs then
     local shop = Tabs.Summer:AddRightGroupbox("Summer Shop", "shopping-cart")
     shop:AddToggle("SummerShopStars", { Text = "Auto Summon Summer Banner", Tooltip = "Summons the Summer banner (150 Summer Pearls a pull, x10 while the pearls allow, then singles). It spends every pearl above Keep Summer Pearls.", Default = cfg.shop.enable, Callback = function(v) cfg.shop.enable = v Core.save_config() end })
     shop:AddSlider("SummerShopKeep", { Text = "Keep Summer Pearls", Tooltip = "Pearls the auto buy never spends (for the 5,000-pearl items).", Default = cfg.shop.keep, Min = 0, Max = 100000, Rounding = 0, Callback = function(v) cfg.shop.keep = v Core.save_config() end })
+
+    shop:AddToggle("SummerSellSkins", { Text = "Auto Sell Skins", Tooltip = "Deletes this event's skins of the rarities below (the game has no sell for skins). One copy of a skin stays while a unit that can wear it has no summer skin yet.", Default = cfg.sellSkins.enable, Callback = function(v) cfg.sellSkins.enable = v Core.save_config() end })
+    shop:AddDropdown("SummerSellRarity", { Text = "Select Auto Sell Rarity (Skins)", Tooltip = "Rare is Ichigo's, Epic Sakamoto's and Bulby's, Legendary Homura's, Frieren's, Gilgamesh's, Law's and Saber's, Mythic Giselle's.", Values = { "Rare", "Epic", "Legendary", "Mythic" }, Multi = true, Default = Core.keys(cfg.sellSkins.rarity), Callback = function(v)
+        cfg.sellSkins.rarity = {}
+        for name, on in v do if on then cfg.sellSkins.rarity[name] = true end end
+        Core.save_config()
+    end })
 
     -- Team editor: one weather at a time, six slots (slot order is your hotbar order, so Auto Play's per-slot settings follow it).
     local box = Tabs.Summer:AddLeftGroupbox("Weather Teams", "users")
