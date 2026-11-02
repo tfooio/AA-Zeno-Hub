@@ -136,14 +136,8 @@ if Tabs then
     local lib = Hub.UI.Library
     local hunt_box = Tabs.Summer:AddLeftGroupbox("Summer Hunt", "sun")
     if not LOBBY then hunt_box:AddLabel("Works in the lobby only (saved here).", true) end
-    hunt_box:AddToggle("SummerHunt", { Text = "Auto Summer Hunt", Tooltip = "In the lobby: equips the team saved for the current weather, joins the Summer Hunt pad and starts it. Match end: goes back to the lobby when the hour changed so the next team fits the new weather.", Default = cfg.enable, Callback = function(v) cfg.enable = v Core.save_config() end })
+    hunt_box:AddToggle("SummerHunt", { Text = "Auto Summer Hunt", Tooltip = "In the lobby: equips the team saved for the current weather by itself, joins the Summer Hunt pad and starts it. Match end: goes back to the lobby when the hour changed so the next team fits the new weather.", Default = cfg.enable, Callback = function(v) cfg.enable = v Core.save_config() end })
     local status = hunt_box:AddLabel("Weather: -", true)
-    hunt_box:AddButton({ Text = "Equip Team for Current Weather", Func = function()
-        task.spawn(function()
-            local w = Summer.weather()
-            lib:Notify(w and (team(w) and (Summer.apply(w) and "Team equipped" or "Team not fully equipped, see the log") or "No team saved for " .. weatherName(w)) or "No weather found (lobby only)", 5)
-        end)
-    end })
     if LOBBY then
         task.spawn(function()
             while alive() do
