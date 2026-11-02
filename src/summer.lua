@@ -1,4 +1,4 @@
--- Summer tab (docs/features/summer-update.md): a saved team per weather, equipped by itself before every Hunt, and Auto Summer Hunt.
+-- Summer tab (docs/features/summer-update.md): Auto Summer Hunt with its own team planner and autopilot settings, plus saved teams per weather.
 -- The current weather is the event pad's Weather value (lobby) / LevelData._weather (match); the map comes from get_lobby_more_params.
 local Hub = ...
 local Core, Game = Hub.Core, Hub.Game
@@ -8,8 +8,10 @@ local PAD = "_lobbytemplate_event3"
 
 local cfg = Core.config.summer or {}
 Core.config.summer = cfg
-cfg.teams = cfg.teams or {} -- teams[weather or "default"] = { [slot 1..6] = unit_id }
+cfg.teams = cfg.teams or {} -- saved teams: teams[weather or "default"] = { [slot 1..6] = unit_id }
 if cfg.enable == nil then cfg.enable = false end
+if cfg.manual == nil then cfg.manual = false end -- true: use the saved teams instead of the planner
+cfg.bleed = nil -- the Bleed Instead of Slow toggle is gone (user): see Summer.avoidCard
 cfg.edit = cfg.edit or "default"
 
 local Summer = {}
@@ -21,6 +23,12 @@ local function wait(pred, sec)
     local t = os.clock()
     while os.clock() - t < sec do if pred() then return true end task.wait(0.25) end
     return false
+end
+local function copy(v)
+    if type(v) ~= "table" then return v end
+    local o = {}
+    for k, x in v do o[k] = copy(x) end
+    return o
 end
 
 local ORDER = { "clear", "rain", "underwater", "windy", "snow", "fire", "sandstorm", "mana", "downpour", "meteor_shower" }
@@ -37,12 +45,156 @@ function Summer.weather()
     return Game.loader().LevelData._weather
 end
 
-local function team(weather)
-    local t = weather and cfg.teams[weather]
-    if t and next(t) then return t end
-    return cfg.teams.default
+-- Roles ----------------------------------------------------------------------------------------------------
+-- Attack data only holds the debuffs of base units (an evolved unit's setup script is server side), so a unit's attack family is found by
+-- cutting its id at the underscores (rukia_bankai_evolved -> rukia_bankai -> rukia). The curated lists below are the user's rules.
+local Attacks, Buffs = Game.data("Attacks"), Game.data("Buffs")
+local SLOW_B = { slow = true, freeze = true, stun = true, haki_stun = true, rukia_bankai_freeze = true }
+local BLEED_B = { bleed = true, power_bleed = true }
+local FIRE_B = { amaterasu_fire = true, amaterasu_fire_2 = true, black_fire = true, marco_fire = true, fire = true }
+local FIRE_UNITS = { sasuke_3_evolved = true, sasuke_3 = true } -- user: Shinobi (Eternal)'s damage over time is fire
+local SLOW_FIRST = { "rukia_bankai_evolved", "rukia_bankai", "rukia" } -- user: Rukia is the first choice for slow
+local BULBY, CEO, CARROT, VEGO = "bulma", "speedwagon", "goku_ssj3_evolved", "vegeta_majin_evolved"
+
+local familyBuffs = {}
+for id, a in Attacks do
+    local fam = tostring(id):match("^(.-):") or tostring(id)
+    familyBuffs[fam] = familyBuffs[fam] or {}
+    local function scan(v, d)
+        if type(v) ~= "table" or d > 8 then return end
+        for _, x in v do
+            if type(x) == "string" and rawget(Buffs, x) ~= nil then familyBuffs[fam][x] = true elseif type(x) == "table" then scan(x, d + 1) end
+        end
+    end
+    scan(a.hit, 0)
+end
+local evolvesTo = {}
+for id, d in Units do if d.evolved and d.evolved.from then evolvesTo[d.evolved.from] = true end end
+
+local roles = {}
+function Summer.role(id)
+    if roles[id] then return roles[id] end
+    local d = Units[id]
+    local r = { id = id }
+    roles[id] = r
+    if not d then return r end
+    r.type = d._base_damage_type
+    r.hill = d.hill_unit == true
+    if (d.farm_amount or 0) > 0 then r.farm = true return r end
+    if id == "erwin" or id == "wendy" or id == "leafa_evolved" then r.buffer = true return r end
+    local name = id
+    while name do
+        for b in familyBuffs[name] or {} do
+            if SLOW_B[b] then r.slow = true elseif BLEED_B[b] then r.bleed = true elseif FIRE_B[b] then r.fire = true end
+        end
+        name = name:match("^(.+)_[^_]+$")
+    end
+    if FIRE_UNITS[id] then r.fire = true end
+    if table.find(SLOW_FIRST, id) then r.slow = true end
+    return r
 end
 
+-- Planner ----------------------------------------------------------------------------------------------------
+-- shortcut: damage / attack cooldown x stat potency only. Upgrade levels, range, AoE, damage over time and trait strength are not modelled, and the
+-- weather factors are guesses (Magical / Sandstorm +25% vs resisted type, Blizzard x3 for fire). Replace with measured numbers when there are some.
+local function weatherFactor(w, r)
+    if r.type ~= "physical" and r.type ~= "magic" then -- true damage ignores resistances
+        if w == "snow" then return r.fire and 3 or 0.6 end
+        return (w == "windy" and r.hill) and 1.5 or 1
+    end
+    if w == "mana" then return r.type == "magic" and 1.25 or 0.7 end
+    if w == "sandstorm" then return r.type == "physical" and 1.25 or 0.7 end
+    if w == "snow" then return r.fire and 3 or 0.6 end
+    if w == "windy" then return r.hill and 1.5 or 1 end
+    return 1
+end
+
+-- Returns { Bulby, CEO, slow / bleed unit, DPS 1, DPS 2, buffer } as unit ids ("" = nothing), and a text for the log.
+function Summer.plan(w, owned)
+    owned = owned or profile().collection.owned_units
+    local cands = {}
+    for _, o in owned do
+        local c = cands[o.unit_id]
+        if Units[o.unit_id] and (not c or Hub.Skins.score(o) > Hub.Skins.score(c.o)) then cands[o.unit_id] = { id = o.unit_id, d = Units[o.unit_id], o = o, r = Summer.role(o.unit_id) } end
+    end
+    local function usable(c) return (c.o.xp or 0) > 0 end -- level 1 does nothing
+    local function score(c)
+        local d, ts = c.d, c.o.trait_stats or {}
+        -- base numbers only: upgrade tables exist for some units and not for others, so mixing them ranks by data availability
+        local s = (d.damage or 0) / math.max(d.attack_cooldown or 1, 0.1) * (ts.potency_stat or 1) * weatherFactor(w, c.r)
+        if evolvesTo[c.id] then s *= 0.25 end -- an unevolved unit that can evolve
+        return usable(c) and s or s * 0.05
+    end
+    local used = {}
+    local function best(filter)
+        local pick
+        for _, c in cands do
+            if not used[c.id] and filter(c) and (not pick or score(c) > score(pick)) then pick = c end
+        end
+        return pick
+    end
+    local function take(c) if c then used[c.id] = true end return c end
+    local function dps(c) return not (c.r.farm or c.r.buffer or c.d._show_as_buff_unit) and (c.d.damage or 0) > 0 end
+
+    local team, notes = { "", "", "", "", "", "" }, {}
+    team[1] = take(cands[BULBY]) and BULBY or ""
+    team[2] = take(cands[CEO]) and CEO or ""
+
+    -- Support slot: slow (Rukia first) or bleed.
+    local sup
+    if w == "fire" then -- Inferno: enemies ignore slows and stuns
+        sup = best(function(c) return c.r.bleed and usable(c) end)
+    else
+        for _, id in SLOW_FIRST do if cands[id] and not used[id] and usable(cands[id]) then sup = cands[id] break end end
+        sup = sup or best(function(c) return c.r.slow and not c.r.fire and usable(c) end)
+    end
+    if sup then team[3] = take(sup).id end
+
+    -- DPS: the Vegito pair when both are there (not in Blizzard while a fire unit is owned), else the best two; Blizzard needs a fire unit.
+    local fire = best(function(c) return c.r.fire and dps(c) and usable(c) end)
+    local carrot, vego = cands[CARROT], cands[VEGO]
+    local d1, d2
+    if carrot and vego and usable(carrot) and usable(vego) and not (w == "snow" and fire) then
+        d1, d2 = take(carrot), take(vego)
+        table.insert(notes, "Vegito pair")
+    else
+        if w == "snow" and fire then d1 = take(fire) end
+        d1 = d1 or take(best(function(c) return dps(c) and usable(c) end))
+        d2 = take(best(function(c) return dps(c) and usable(c) end))
+    end
+    if d1 then team[4] = d1.id end
+    if d2 then team[5] = d2.id end
+    if team[3] == "" then -- no slow or bleed unit: a third damage dealer
+        local d3 = take(best(function(c) return dps(c) and usable(c) end))
+        if d3 then team[3] = d3.id end
+    end
+
+    -- Buffer follows the damage type of the two carries (Commander: physical, Elfy / Windsong: magic).
+    local phys, mag = 0, 0
+    for _, c in { d1, d2 } do
+        if c.r.type == "magic" then mag += score(c) else phys += score(c) end
+    end
+    local want = phys >= mag and { "erwin", "leafa_evolved", "wendy" } or { "leafa_evolved", "wendy", "erwin" }
+    for _, id in want do
+        if cands[id] and not used[id] and usable(cands[id]) then team[6] = id break end
+    end
+    local names = {}
+    for i, id in team do names[i] = id ~= "" and (Units[id].name or id) or "-" end
+    return team, ("%s: %s%s"):format(weatherName(w), table.concat(names, ", "), #notes > 0 and (" (" .. table.concat(notes, ", ") .. ")") or "")
+end
+
+-- The team to use for a weather: the saved one when Use My Saved Teams is on and it exists, else the planner's.
+local function teamFor(w)
+    if cfg.manual then
+        local t = (w and cfg.teams[w]) or cfg.teams.default
+        if t and next(t) then return t, "saved team" end
+    end
+    local ok, t, text = pcall(Summer.plan, w)
+    if ok then return t, text end
+    Core.log("ERROR summer plan", t)
+end
+
+-- Equip ---------------------------------------------------------------------------------------------------------
 -- Best owned copy of a unit id (evolved, traits, xp: the same ranking Summer Skins uses).
 local function best(unitId, owned, taken)
     local pick
@@ -52,9 +204,8 @@ local function best(unitId, owned, taken)
     return pick
 end
 
--- Puts the weather's team on the hotbar. Slots left empty in the preset are not touched. Returns true when the hotbar matches.
-function Summer.apply(weather)
-    local t = team(weather)
+-- Puts a team on the hotbar. Slots left empty are not touched. Returns true when the hotbar matches.
+function Summer.apply(t, label)
     if not (LOBBY and t) then return false end
     local col = profile().collection
     local owned = col.owned_units
@@ -90,7 +241,7 @@ function Summer.apply(weather)
     end
     local ok = true
     for slot, uuid in want do if at(slot) ~= uuid then ok = false end end
-    Core.log("summer: team for", weather or "default", ok and "equipped" or "NOT fully equipped")
+    Core.log("summer: team", label or "", ok and "equipped" or "NOT fully equipped")
     return ok
 end
 
@@ -101,7 +252,9 @@ local function hunt()
     local w = Summer.weather()
     if not w then return end
     busyUntil = os.clock() + 40
-    if team(w) and not Summer.apply(w) then
+    local t, text = teamFor(w)
+    Core.log("summer: team for", text or "-")
+    if t and not Summer.apply(t, weatherName(w)) then
         Core.log("ERROR summer: team not equipped, not joining")
         return
     end
@@ -123,11 +276,76 @@ end
 -- Match: the weather rotates every hour (told by the update log); a replay after the hour changed gets the new weather but the old
 -- team, so go back to the lobby and let the hunt loop equip the right one. UNVERIFIED that the rotation lines up with the hour.
 local hourAtLoad = math.floor(workspace:GetServerTimeNow() / 3600)
-function Summer.want_lobby()
-    if not (cfg.enable and not LOBBY) then return false end
+local function inHunt()
     local ok, id = pcall(function() return Game.loader().LevelData.id end)
-    if not (ok and id == "summer2_event") then return false end
+    return ok and id == "summer2_event"
+end
+function Summer.want_lobby()
+    if not (cfg.enable and not LOBBY and inHunt()) then return false end
     return math.floor(workspace:GetServerTimeNow() / 3600) ~= hourAtLoad
+end
+
+-- Autopilot -------------------------------------------------------------------------------------------------------
+-- Inside a Hunt started with Auto Summer Hunt on, Auto Play and the ability module run on these settings instead of the saved ones
+-- (nothing from the saved Auto Play config is read, nothing is saved). Rules (user, 2026-11-01): farms are placed first and upgraded as soon
+-- as the money is there, before any other unit is placed; Rukia placed 3 and upgraded once; a bleed unit placed once and never upgraded;
+-- buffers placed at most 4 times and never upgraded; the carries by damage per yen (Auto Fuse stops Carrot and Vego at 7, casts, then
+-- puts the money into Vegito first). Which unit is in a slot is read from the hotbar when the setting is first asked.
+local function slotUnit(slot)
+    local ok, col = pcall(function() return Game.loader().load_client_service(script, "GUIService").session.collection.collection_profile_data end)
+    if not ok then return nil end
+    local uuid = col.equipped_units[slot] or col.equipped_units[tostring(slot)]
+    local u = uuid and col.owned_units[uuid]
+    return u and u.unit_id
+end
+local function rule(slot) -- place cap, upgrade cap (Auto Play: 0 = as many / max, -1 = after the others, -2 = never)
+    local id = slotUnit(slot)
+    if not id then return 0, 0 end
+    local r = Summer.role(id)
+    if r.farm then return 0, 0 end
+    if r.buffer then return 4, -2 end -- placed at most 4 times, never upgraded (user)
+    if id ~= CARROT and id ~= VEGO and slot == 3 then
+        if r.bleed and not table.find(SLOW_FIRST, id) then return 1, -2 end
+        if r.slow then return 3, 1 end
+    end
+    return 0, 0
+end
+
+local function pilotOn() return cfg.enable and not LOBBY and inHunt() end
+
+-- Regen: no enemy in the Hunt's data regenerates (checked 2026-11-01: roster summer2_1..5, bosses, rider, shade, star golem, no regen field
+-- anywhere in Units); it only comes from the "Enemy Regen" challenge cards, and the card picker is ours. So during an autopilot Hunt the
+-- picker skips those cards unless a bleed unit (it stops regen, user) is on the hotbar, and the planner puts one there in Inferno.
+local bleedOnHotbar
+function Summer.avoidCard(card)
+    if not (pilotOn() and tostring(card):find("Regen")) then return false end
+    if bleedOnHotbar == nil then
+        bleedOnHotbar = false
+        for slot = 1, 6 do
+            local id = slotUnit(slot)
+            if id and Summer.role(id).bleed then bleedOnHotbar = true end
+        end
+    end
+    return not bleedOnHotbar
+end
+
+function Summer.pilot(defaults, methods)
+    if not pilotOn() then return nil end
+    local o = copy(defaults)
+    o.enable, o.upgrade, o.upgrade_place, o.focus_farm, o.opening, o.fuse = true, true, false, true, true, true
+    o.method = methods[2] -- most damage per yen (farms and the fusion pair still come first, see upgradeList)
+    o.farm_first = true -- no other unit is placed before every farm is, and farm upgrades come before placing anything
+    o.kind, o.mid, o.slotpos, o.mode_preset = {}, {}, {}, {}
+    o.limit = setmetatable({}, { __index = function(_, slot) return (rule(slot)) end })
+    o.ulimit = setmetatable({}, { __index = function(_, slot) return select(2, rule(slot)) end })
+    return o
+end
+
+function Summer.pilotAbility(smartOrder)
+    if not pilotOn() then return nil end
+    local o = { smart = true, normal = true, smart_units = {} }
+    for _, id in smartOrder do o.smart_units[id] = true end
+    return o
 end
 
 -- UI --------------------------------------------------------------------------------------------------------
@@ -136,8 +354,10 @@ if Tabs then
     local lib = Hub.UI.Library
     local hunt_box = Tabs.Summer:AddLeftGroupbox("Summer Hunt", "sun")
     if not LOBBY then hunt_box:AddLabel("Works in the lobby only (saved here).", true) end
-    hunt_box:AddToggle("SummerHunt", { Text = "Auto Summer Hunt", Tooltip = "In the lobby: equips the team saved for the current weather by itself, joins the Summer Hunt pad and starts it. Match end: goes back to the lobby when the hour changed so the next team fits the new weather.", Default = cfg.enable, Callback = function(v) cfg.enable = v Core.save_config() end })
+    hunt_box:AddToggle("SummerHunt", { Text = "Auto Summer Hunt", Tooltip = "Fully automatic: in the lobby it plans and equips the team for the current weather, joins the Summer Hunt and starts it. In the Hunt, Auto Play and the abilities run on their own settings (your saved Auto Play settings are not used). At match end it returns to the lobby when the hour changed.", Default = cfg.enable, Callback = function(v) cfg.enable = v Core.save_config() end })
+    hunt_box:AddToggle("SummerManual", { Text = "Use My Saved Teams", Tooltip = "Use the teams saved under Weather Teams instead of the planner (a weather without a team falls back to the planner).", Default = cfg.manual, Callback = function(v) cfg.manual = v Core.save_config() end })
     local status = hunt_box:AddLabel("Weather: -", true)
+    local plan = hunt_box:AddLabel("Plan: -", true)
     if LOBBY then
         task.spawn(function()
             while alive() do
@@ -145,6 +365,8 @@ if Tabs then
                 local ok, p = pcall(function() return Game.invoke("get_lobby_more_params") end)
                 local map = ok and p and p[PAD] and p[PAD]._level_data and p[PAD]._level_data.map
                 pcall(function() status:SetText(("Weather: %s | Map: %s"):format(w and weatherName(w) or "-", tostring(map or "-"))) end)
+                local pok, t, text = pcall(teamFor, w)
+                pcall(function() plan:SetText("Plan: " .. (pok and text or "-")) end)
                 task.wait(30)
             end
         end)
@@ -154,7 +376,7 @@ if Tabs then
     local box = Tabs.Summer:AddLeftGroupbox("Weather Teams", "users")
     local names, byLabel, labelOf = {}, {}, {}
     local function addUnit(id)
-        if byLabel[labelOf[id] or ""] then return end
+        if labelOf[id] then return end
         local n = (Units[id] and Units[id].name) or id
         if byLabel[n] and byLabel[n] ~= id then n = ("%s [%s]"):format(n, id) end
         byLabel[n], labelOf[id] = id, n
@@ -177,10 +399,10 @@ if Tabs then
     local function show()
         loading = true
         local t = cfg.teams[cfg.edit] or {}
-        for i = 1, 6 do slots[i]:SetValue(t[i] and labelOf[t[i]] or nil) end
+        for i = 1, 6 do slots[i]:SetValue(t[i] and t[i] ~= "" and labelOf[t[i]] or nil) end
         loading = false
     end
-    box:AddDropdown("SummerWeather", { Text = "Weather", Tooltip = "Pick a weather, then set its six slots. Any weather (default) is used when a weather has no team of its own.", Values = weatherLabels, Default = weatherName(cfg.edit), Callback = function(v)
+    box:AddDropdown("SummerWeather", { Text = "Weather", Tooltip = "Pick a weather, then set its six slots. Used only with Use My Saved Teams. Any weather (default) is used when a weather has no team of its own.", Values = weatherLabels, Default = weatherName(cfg.edit), Callback = function(v)
         cfg.edit = weatherOf[v] or "default"
         show()
     end })
@@ -193,6 +415,17 @@ if Tabs then
         end })
     end
     show()
+    box:AddButton({ Text = "Fill Saved Teams from Planner", Tooltip = "Writes the planner's team for every weather into the saved teams, so you can adjust single slots.", DoubleClick = true, Func = function()
+        local ok, err = pcall(function()
+            for _, id in WEATHERS do cfg.teams[id] = (Summer.plan(id)) end
+            cfg.teams.default = (Summer.plan("clear"))
+            for _, t in cfg.teams do for _, id in t do if id ~= "" then addUnit(id) end end end
+            Core.save_config()
+            show()
+        end)
+        lib:Notify(ok and "Saved teams filled from the planner" or "Planner failed, see the log", 4)
+        if not ok then Core.log("ERROR summer fill", err) end
+    end })
     box:AddButton({ Text = "Copy to All Weathers", Tooltip = "Copies this weather's team to every weather, then edit the ones that differ.", DoubleClick = true, Func = function()
         local src = cfg.teams[cfg.edit] or {}
         for _, id in WEATHERS do cfg.teams[id] = table.clone(src) end

@@ -24,6 +24,14 @@ if cfg.smart_units == nil then
     cfg.smart_units = {}
     for _, id in SMART_ORDER do cfg.smart_units[id] = true end
 end
+-- Summer Hunt started by Auto Summer Hunt: its own settings (src/summer.lua), the saved ones are not read or written.
+do
+    local ok, ov = pcall(function() return Hub.Summer and Hub.Summer.pilotAbility(SMART_ORDER) end)
+    if ok and ov then
+        ov.gap = cfg.gap
+        cfg = ov
+    end
+end
 local function smartOn(id) return cfg.smart == true and cfg.smart_units[id] == true end
 
 local defs = Game.data("Units")
