@@ -106,6 +106,7 @@ local function quietly(fn, ...)
     if not ok then error(err, 0) end
 end
 table.insert(Hub.connections, { Disconnect = function() quietN = 1 quiet(false) end })
+Lobby.quietly = quietly -- src/summer.lua: Auto Summon Summer Banner mutes the reveal the same way
 
 -- The server answers a summon sent inside its cooldown with this red label (and no spend); hide that one only.
 if LOBBY then
@@ -240,10 +241,10 @@ local function rewardText(items, uuids)
 end
 
 -- Opens every owned copy of one star; the popup lists what the star gave (show_unit_and_item_rewards payload).
-local function openStar(id, force) -- force: open without the Auto Open Star toggle (Summer tab's Auto Summon)
+local function openStar(id)
     local last
     local c = s2c.show_unit_and_item_rewards.OnClientEvent:Connect(function(items, uuids) last = { items, uuids } end)
-    while alive() and (force or cfg.stars.enable) and count(id) > 0 do
+    while alive() and cfg.stars.enable and count(id) > 0 do
         local n = count(id)
         last = nil
         Core.log("lobby open star", id, n)
@@ -262,8 +263,6 @@ local function stars()
         if on and count(id) > 0 then quietly(openStar, id) end
     end
 end
--- src/summer.lua: open every owned copy of one star, animations muted, whatever Auto Open Star is set to.
-function Lobby.openStar(id) if count(id) > 0 then quietly(openStar, id, true) end end
 
 -- Summoning -----------------------------------------------------------------------------------------------
 -- unit_added fires once per unit the server hands out (verified: one per pull).
@@ -631,7 +630,8 @@ local function buildUI()
 
     local ev = T:AddRightGroupbox("Auto Summoner - Event", "calendar")
     local banners = {}
-    for id, b in Banners do if b.active and b._does_not_rotate then table.insert(banners, id) end end
+    -- Not the capsule banners (Summer2026): their pulls give skins, no unit_added fires, so this loop would resend the paid call again and again. They have Summer tab > Auto Summon Summer Banner.
+    for id, b in Banners do if b.active and b._does_not_rotate and not b._MOCK_CAPSULE_BANNER then table.insert(banners, id) end end
     table.sort(banners)
     ev:AddToggle("LobbyEvent", { Text = "Auto Summon (Event)", Tooltip = "Spends the selected banner's event currency. Select a banner first.", Default = cfg.event.enable, Callback = set(cfg.event, "enable") })
     ev:AddDropdown("LobbyEventBanner", { Text = "Select Banner", Values = banners, Default = cfg.event.banner, AllowNull = true, Callback = set(cfg.event, "banner") })

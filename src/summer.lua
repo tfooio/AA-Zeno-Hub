@@ -16,7 +16,7 @@ cfg.edit = cfg.edit or "default"
 cfg.needVegito = cfg.needVegito or {} -- weather -> true once it was lost twice in a row without the Vegito pair
 cfg.losses = cfg.losses or {} -- weather -> losses in a row
 cfg.tune = cfg.tune or { L = 1 } -- card tuner: how many debuff cards a run takes (raised after a win, lowered after a loss)
-cfg.shop = cfg.shop or { enable = false, keep = 0 } -- Auto Buy Sunny Stars: on / Summer Pearls to leave untouched
+cfg.shop = cfg.shop or { enable = false, keep = 0 } -- Auto Summon Summer Banner: on / Summer Pearls to leave untouched
 
 local Summer = {}
 local Units, Weather = Game.data("Units"), Game.data("Weather")
@@ -305,25 +305,31 @@ if LOBBY then
     end)
 end
 
--- Summer shop (Bulby on the ship, the game's "event_shop"): the Sunny Star (capsule_summer2) costs 150 Summer Pearls and sells in 1, 10 or 100
--- (ItemsForSaleEvent). The game's own buttons send buy_item_generic(itemId, "event", "event_shop", "<amount>") (amount as text, read from its UI code).
-local STAR, STAR_PRICE = "capsule_summer2", 150
--- The live amount is LocalPlayer._stats._resourceSummerPearls; profile_data.resources.SummerPearls does not follow a purchase (checked 2026-11-02: 33589 stayed while this went 33589 -> 33439).
+-- Auto Summon Summer Banner. The banner "Summer2026" is the Sunny Star capsule in banner form (`_MOCK_CAPSULE_BANNER`): 150 Summer Pearls a pull, drops are
+-- mostly summer skins plus three Mythic units, pity in `capsule_pity_data`, and its Summon x1 / x10 buttons send buy_from_banner(banner, "gems" | "gems10")
+-- like any banner (read from the game's UI code, tested). No unit_added fires for a skin, so success is read from the pearls dropping (the shared lobby pull
+-- loop would resend the paid call). The server ignores a call within 3.35 s of the last accepted one without charging.
+local BANNER, PULL = "Summer2026", 150
+-- The live amount is LocalPlayer._stats._resourceSummerPearls; profile_data.resources.SummerPearls does not follow a purchase (checked 2026-11-02: 33589 stayed while this went to 33439).
 local function pearls()
     local st = game:GetService("Players").LocalPlayer:FindFirstChild("_stats")
     local v = st and st:FindFirstChild("_resourceSummerPearls")
     return v and v.Value or 0
 end
-local function buyStars()
-    for _, n in { 100, 10, 1 } do
-        while alive() and pearls() - cfg.shop.keep >= STAR_PRICE * n do
+local function summonBanner()
+    for _, n in { 10, 1 } do
+        while alive() and cfg.shop.enable and pearls() - cfg.shop.keep >= PULL * n do
             local before = pearls()
-            call("buy_item_generic", STAR, "event", "event_shop", tostring(n))
-            if not wait(function() return pearls() < before end, 4) then
-                Core.log("ERROR summer shop: the purchase of", n, "stars was not taken")
-                return
+            local taken
+            for _ = 1, 3 do -- a refused call (cooldown) costs nothing: wait it out and try again, at most 3 times
+                call("buy_from_banner", BANNER, n == 10 and "gems10" or "gems")
+                taken = wait(function() return pearls() < before end, 4)
+                if taken then break end
+                task.wait(3.5)
             end
-            Core.log("summer shop: bought", n, "Sunny Stars, pearls left", pearls())
+            if not taken then Core.log("ERROR summer banner: a pull of", n, "was not taken") return end
+            Core.log("summer banner: summoned", n, "pearls left", pearls())
+            task.wait(3.4)
         end
     end
 end
@@ -332,10 +338,9 @@ if LOBBY then
         while alive() do
             if cfg.shop.enable then
                 local ok, err = pcall(function()
-                    buyStars()
-                    if Hub.Lobby and Hub.Lobby.openStar then Hub.Lobby.openStar(STAR) end -- the Summer2026 banner is only a view of this capsule: summon = buy + open
+                    if Hub.Lobby and Hub.Lobby.quietly then Hub.Lobby.quietly(summonBanner) else summonBanner() end
                 end)
-                if not ok then Core.log("ERROR summer shop", err) end
+                if not ok then Core.log("ERROR summer banner", err) end
             end
             task.wait(20)
         end
@@ -523,7 +528,7 @@ if Tabs then
     end
 
     local shop = Tabs.Summer:AddRightGroupbox("Summer Shop", "shopping-cart")
-    shop:AddToggle("SummerShopStars", { Text = "Auto Summon Summer Banner", Tooltip = "The Summer banner is the Sunny Star: this buys Sunny Stars (150 Summer Pearls each) from the Summer shop in 100s, then 10s, then singles, and opens every one it owns. It spends all pearls above Keep Summer Pearls.", Default = cfg.shop.enable, Callback = function(v) cfg.shop.enable = v Core.save_config() end })
+    shop:AddToggle("SummerShopStars", { Text = "Auto Summon Summer Banner", Tooltip = "Summons the Summer banner (150 Summer Pearls a pull, x10 while the pearls allow, then singles). It spends every pearl above Keep Summer Pearls.", Default = cfg.shop.enable, Callback = function(v) cfg.shop.enable = v Core.save_config() end })
     shop:AddSlider("SummerShopKeep", { Text = "Keep Summer Pearls", Tooltip = "Pearls the auto buy never spends (for the 5,000-pearl items).", Default = cfg.shop.keep, Min = 0, Max = 100000, Rounding = 0, Callback = function(v) cfg.shop.keep = v Core.save_config() end })
 
     -- Team editor: one weather at a time, six slots (slot order is your hotbar order, so Auto Play's per-slot settings follow it).
