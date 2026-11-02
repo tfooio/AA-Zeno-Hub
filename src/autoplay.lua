@@ -965,7 +965,8 @@ local function upgradeList(units)
                     value = (dpsAt(def, lvl + 1) - dpsAt(def, lvl)) / math.max(cost, 1)
                 end
                 -- only a farm upgrade that cannot pay back before the last wave is skipped; a level that slows a unit still counts (range, new attacks)
-                if not (farm and value < 0) then
+                -- An unlisted unit (Vegito) needs a real upgrade price: Erwin's scouts (aot_generic) have levels but no cost data and every try is refused (2810 lines in one Hunt).
+                if (not extra or cost > 0) and not (farm and value < 0) then
                     -- Auto Fuse: Carrot, Vego (up to 7) and the Fused Hero come right after the farms, whatever the method.
                     local id = st.id.Value
                     local prio = (id == FUSE_CARROT or id == FUSE_VEGO or id == "vegito") and fuseOn()

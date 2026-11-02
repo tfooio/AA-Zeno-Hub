@@ -112,6 +112,12 @@ function Match.finish_chain(victory)
         if not ok then Core.log("ERROR finish check:", res) end
         return ok and res
     end
+    -- Auto Summer Hunt: replay, and the lobby when that is refused, regardless of the Next / Replay / Lobby toggles.
+    if Hub.Summer and Hub.Summer.piloting() then
+        if check(can_replay) then table.insert(chain, { "set_game_finished_vote", "replay" }) end
+        table.insert(chain, { "teleport_back_to_lobby" })
+        return chain
+    end
     if cfg.next and check(can_next) then table.insert(chain, { "set_game_finished_vote", "next_story" }) end
     if cfg.replay and check(can_replay) then table.insert(chain, { "set_game_finished_vote", "replay" }) end
     if cfg.lobby then table.insert(chain, { "teleport_back_to_lobby" }) end

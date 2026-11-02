@@ -155,8 +155,9 @@ function Summer.plan(w, owned)
     if w == "fire" then -- Inferno: enemies ignore slows and stuns
         sup = best(function(c) return c.r.bleed and usable(c) end)
     else
+        -- Rukia is the only slow unit (user): no other slow unit is ever chosen; without her the slot falls to a bleed unit, then a third carry.
         for _, id in SLOW_FIRST do if cands[id] and not used[id] and usable(cands[id]) then sup = cands[id] break end end
-        sup = sup or best(function(c) return c.r.slow and not c.r.fire and usable(c) end)
+        sup = sup or best(function(c) return c.r.bleed and usable(c) end)
     end
     if sup then team[3] = take(sup).id end
 
@@ -315,17 +316,34 @@ local function rule(slot) -- place cap, upgrade cap (Auto Play: 0 = as many / ma
     if r.farm then return 0, 0 end
     if r.buffer then return 4, -2 end -- placed at most 4 times, never upgraded (user)
     if id ~= CARROT and id ~= VEGO and slot == 3 then
-        if r.bleed and not table.find(SLOW_FIRST, id) then return 1, -2 end
-        if r.slow then return 3, 1 end
+        if table.find(SLOW_FIRST, id) then return 3, -1 end -- Rukia: 3 copies, upgraded once the carries are done
+        if r.bleed then return 1, -1 end
     end
+    if slot == 3 then return 0, -1 end -- anything else in the support slot is upgraded after the carries too
     return 0, 0
 end
 
 local function pilotOn() return cfg.enable and not LOBBY and inHunt() end
+Summer.piloting = pilotOn -- src/match.lua: an autopilot Hunt always replays, whatever the Game tab says
 
 -- Regen: no enemy in the Hunt's data regenerates (checked 2026-11-01: roster summer2_1..5, bosses, rider, shade, star golem, no regen field
 -- anywhere in Units); it only comes from the "Enemy Regen" challenge cards, and the card picker is ours. So during an autopilot Hunt the
 -- picker skips those cards unless a bleed unit (it stops regen, user) is on the hotbar, and the planner puts one there in Inferno.
+-- Card order inside an autopilot Hunt (user, after a loss at wave 43 with Enemy Health x5, Enemy Speed II and Random Curses II picked):
+-- stat buffs first, special / weather cards next, then the debuff cards from the mildest up. Lower number = picked first.
+local BUFF_ORDER = { "Yen", "Attack", "Range", "Active Cooldown", "Cooldown", "Boss Damage", "Double Attack", "Random Blessings", "Explosive Deaths", "New Path" }
+local DEBUFF_ORDER = { "Enemy Health", "Plated Enemies", "Resistant Enemies", "Spellproof Enemies", "Enemy Shield", "Random Curses", "Enemy Regen", "Enemy Speed" }
+function Summer.cardRank(card)
+    if not pilotOn() then return nil end
+    local name = tostring(card):gsub("^%W+%s*", ""):gsub("^%-%s*", "")
+    local base, tier = name:match("^(.-)%s+([IV]+)$")
+    base = base or name
+    tier = ({ I = 1, II = 2, III = 3 })[tier or ""] or 1
+    for i, n in DEBUFF_ORDER do if base == n then return 500 + i * 10 + tier end end
+    for i, n in BUFF_ORDER do if base == n then return 100 + i * 10 + (4 - tier) end end -- a higher tier of a buff first
+    return 300 -- weather and other special cards
+end
+
 local bleedOnHotbar
 function Summer.avoidCard(card)
     if not (pilotOn() and tostring(card):find("Regen")) then return false end
