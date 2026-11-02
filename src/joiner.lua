@@ -354,13 +354,16 @@ if Tabs then
 
     local setting = T:AddLeftGroupbox("Auto Join Setting", "settings-2")
     setting:AddSlider("JoinCooldown", { Text = "Joiner Cooldown (second)", Tooltip = "Wait in the lobby before joining.", Default = cfg.cooldown, Min = 0, Max = 60, Rounding = 0, Callback = set(cfg, "cooldown") })
-    setting:AddLabel("Priority: when several joiners are on, the first available one in this order is joined.", true)
-    for i = 1, #MODE_NAMES do
-        setting:AddDropdown("JoinPriority" .. i, { Text = "Priority " .. i, Values = MODE_NAMES, Default = cfg.order[i], AllowNull = true, Callback = function(v)
-            cfg.order[i] = v or false -- false keeps the list's length; order() skips it
-            Core.save_config()
-        end })
-    end
+    setting:AddLabel("Priority: when several joiners are on, the first available one in this order is joined. Use the arrows to move a mode.", true)
+    local MODE_ICONS = { World = "globe", Legend = "crown", Raid = "swords", ["Infinity Mansion"] = "castle", Challenge = "trophy", ["Daily Challenge"] = "calendar-check",
+        Portal = "orbit", ["Dungeon Run"] = "skull", ["Relic Farm"] = "gem" }
+    local items = {}
+    for _, n in MODE_NAMES do items[#items + 1] = { key = n, text = n, icon = MODE_ICONS[n] } end
+    Hub.UIKit.rankList(Hub.UI.Library, setting, "JoinPriorityList", {
+        items = items,
+        get = function() return cfg.order end,
+        set = function(keys) for i, k in keys do cfg.order[i] = k end Core.save_config() end,
+    })
 
     -- Team Equipper: one team slot per joiner, named as on the in-game Teams screen.
     local team = T:AddLeftGroupbox("Team Equipper", "users")
