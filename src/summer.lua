@@ -54,8 +54,13 @@ local BLEED_B = { bleed = true, power_bleed = true }
 local FIRE_B = { amaterasu_fire = true, amaterasu_fire_2 = true, black_fire = true, marco_fire = true, fire = true }
 local FIRE_UNITS = { sasuke_3_evolved = true, sasuke_3 = true } -- user: Shinobi (Eternal)'s damage over time is fire (its data tag is lightning_damage)
 -- No client data says who bleeds (checked 2026-11-01 on Berserker (Rage) and Menace (Terror): their entries only carry an element tag, their setup
--- scripts are cosmetic, placed units show no bleed stat). This is the user's list; add the unit ids that apply bleed.
-local BLEED_UNITS = { guts_berserker = true, guts = true, stain_evolved = true, stain = true }
+-- scripts are cosmetic, placed units show no bleed stat). This is the wiki's Bleed list (user, 2026-11-01) as unit ids; the wiki still uses old
+-- names for some (Juozu = juuzou, Cursed King = sukuna, Demon Girl = nezuko, Elize (True Heart) = erza_samurai), matched through the client
+-- setup-script modules that mention bleed. Add ids here when the wiki grows.
+local BLEED_UNITS = {}
+for id in ("rohan_evolved daki daki_evolved denji denji_evolved denji_secret hidan_unit hidan_unit_evolved atsushi atsushi_evolved erza_samurai " ..
+    "ban ban_evolved guts guts_berserker hange hange_evolved juuzou juuzou_evolved levi levi_evolved osaragi osaragi_evolved pitou pitou_evolved " ..
+    "stain stain_evolved sukuna unohana nobara kaneki_2 nezuko"):gmatch("%S+") do BLEED_UNITS[id] = true end
 local SLOW_FIRST = { "rukia_bankai_evolved", "rukia_bankai", "rukia" } -- user: Rukia is the first choice for slow
 local BULBY, CEO, CARROT, VEGO = "bulma", "speedwagon", "goku_ssj3_evolved", "vegeta_majin_evolved"
 
