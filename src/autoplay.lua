@@ -891,12 +891,6 @@ local function eligible(units)
         if cfg.order[a.slot] ~= cfg.order[b.slot] then return cfg.order[a.slot] < cfg.order[b.slot] end
         return a.slot < b.slot
     end)
-    -- Summer autopilot (cfg.farm_first): nothing else is placed until every farm is placed.
-    if cfg.farm_first then
-        local farms = {}
-        for _, e in list do if e.farm then table.insert(farms, e) end end
-        if #farms > 0 then list = farms end
-    end
     return list, count
 end
 
@@ -1304,20 +1298,6 @@ function AutoPlay.start()
                 if hold then status(hold) lastProgress = os.clock() task.wait(1) return end
                 local want, why = choose(list, money, rate)
                 local up = cfg.upgrade and pickUpgrade(upgradeList(units), money, rate)
-                -- Summer autopilot (cfg.farm_first): a farm upgrade comes before placing anything else, and is saved up for when it is near.
-                if cfg.farm_first and up and up.isfarm and not (list[1] and list[1].farm) then -- placing the farms comes first
-                    if money >= up.cost then
-                        status(("upgrade farm slot %d"):format(up.slot))
-                        doUpgrade(up)
-                        lastProgress = os.clock()
-                        return
-                    elseif (up.cost - money) / rate <= 20 then
-                        status(("saving for farm slot %d upgrade"):format(up.slot))
-                        lastProgress = os.clock()
-                        task.wait(0.25)
-                        return
-                    end
-                end
                 if owed then
                     owed = false
                     if up and money >= up.cost then

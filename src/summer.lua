@@ -362,7 +362,8 @@ function Summer.pilot(defaults, methods)
     local o = copy(defaults)
     o.enable, o.upgrade, o.upgrade_place, o.focus_farm, o.opening, o.fuse = true, true, false, true, true, true
     o.method = methods[2] -- most damage per yen (farms and the fusion pair still come first, see upgradeList)
-    o.farm_first = true -- no other unit is placed before every farm is, and farm upgrades come before placing anything
+    -- Placement order (user: everything placed as soon as possible, only the farms first): farms, then the two carries, the buffer, the support unit last.
+    o.order = { 1, 2, 6, 3, 4, 5 }
     o.kind, o.mid, o.slotpos, o.mode_preset = {}, {}, {}, {}
     o.limit = setmetatable({}, { __index = function(_, slot) return (rule(slot)) end })
     o.ulimit = setmetatable({}, { __index = function(_, slot) return select(2, rule(slot)) end })
