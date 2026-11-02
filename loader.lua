@@ -112,6 +112,9 @@ if not ok then Hub.Core.log("ERROR abilities:", err) end
 ok, err = xpcall(function() Hub.AutoPlay = Hub.require("autoplay") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR autoplay:", err) end
 
+ok, err = xpcall(function() Hub.InfRange = Hub.require("infrange") end, debug.traceback)
+if not ok then Hub.Core.log("ERROR infrange:", err) end
+
 ok, err = xpcall(function() Hub.Lobby = Hub.require("lobby") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR lobby:", err) end
 

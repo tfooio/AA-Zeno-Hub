@@ -36,6 +36,7 @@ local Tabs = {
     DungeonInfo = Window:AddTab("Dungeon Info", "book-open"),
     Game = Window:AddTab("Game", "swords"),
     AutoPlay = Window:AddTab("Auto Play", "bot"),
+    InfRange = Window:AddTab("Inf Range", "move"),
     Macro = Window:AddTab("Macro", "play"),
     Webhook = Window:AddTab("Webhook", "webhook"),
     Misc = Window:AddTab("Misc", "ellipsis"),

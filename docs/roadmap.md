@@ -109,6 +109,9 @@ Mark each row done in the feature's chat. `Own` = extra we add.
 ### Own extras (not in Nousigi)
 Macro editor with timeline, macro dry-run validation, auto-switch macro after a loss, gems-per-hour stats, goal farming (relics / crafting), per-run logging (done), Erwin director with planner (see features/auto-erwin.md), config profiles.
 
+## Planned from competitors (2026-11-02, see features/competitor-ideas.md)
+Infinite Range (built, v1 in the Inf Range tab, see features/inf-range.md), Auto Cards, ability rules with conditions, stat feed / reroll farming, per-feature setup JSON import / export, per-slot upgrade holds. No lag switch.
+
 ## Our changes vs Nousigi
 - No dupe-based shortcuts by default; they exist as flagged, last-built options.
 - Auto Erwin / Wendy / Elfy director replaces the manual ability timing step in macros.

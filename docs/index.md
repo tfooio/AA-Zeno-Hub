@@ -22,6 +22,8 @@
 | [features/place-anywhere.md](features/place-anywhere.md) | Place Anywhere (stack units, place on the road): client-only check, live test results, what is still open |
 | [features/relics.md](features/relics.md) | Relic farming: recipes, drop sources, craft call, planner (fewest runs, best yield stage), what is unverified |
 | [features/summer-update.md](features/summer-update.md) | Summer 2026 update (2026-11-01): what it can break, check order, new modes to build |
+| [features/inf-range.md](features/inf-range.md) | Inf Range tab: Follow Enemy (Maximized / Closest to base), Follow Player / Cursor, Set Position; what is verified |
+| [features/competitor-ideas.md](features/competitor-ideas.md) | What to take from Carti Hub (Infinite Range first), what to skip (lag switch) |
 | `reference/goomba-ui-dump.txt` | Goomba Hub's AutoPlay options (observed 2026-10-25; its placing was not observed) |
 | `reference/nousigi-config-defaults.json` | Nousigi's saved settings (webhook cleared): every option key, choice lists and defaults |
 | `reference/nousigi-ui-dump.txt` | Condensed dump (2026-10-23) of every tab, section, option title and description in Nousigi's AA UI, read from its live GUI. Tabs: Lobby, Joiner, Game, Auto Play, Macro, Webhook, Misc. Use as the feature checklist. |
