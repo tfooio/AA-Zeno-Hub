@@ -14,6 +14,10 @@ Skeleton every feature builds on: loader, folders, log, per-account config, even
 - `src/ui.lua`: Obsidian (+ SaveManager in `Config\<UserName>\settings`, autoload). Tabs (Nousigi order): Lobby, Joiner, Game, Auto Play, Macro, Webhook, Misc, Settings; each module adds its own groupboxes, titled like Nousigi's sections. Settings has a Debug groupbox (mode, level, money, wave, base HP, gems, gold; 1 s refresh) and an Unload button. Toggle key RightControl.
 - Teleport: the queued string is guarded with `getgenv().ZenoHubBooted`, and each server queues once (`ZenoHubQueued`).
 
+## Look (2026-11-02, user wanted a softer, more visual UI like another hub)
+- `ui.lua` sets `Library.Scheme` (dark navy, pink accent `240,143,181`) before `CreateWindow`, plus `CornerRadius 12`, `Font GothamMedium`, `TabButtonsStyle` (padding 6, tab radius 8), tab-switch and dropdown animations, size 820x560. A theme saved as default in Settings > Themes still overrides the colors.
+- Verified in the lobby: accent, rounding and font applied, no errors. Not done: sidebar section headings, user card, glass transparency (not built into Obsidian). Next: visual Auto Play (unit portrait strip, order rows) through `Groupbox:AddUIPassthrough`; unit icon asset ids are UNVERIFIED.
+
 ## Verified facts
 - `readfile` cannot read outside `workspace`, and does not follow a directory junction (returns nil). Hence the sync script.
 - `queue_on_teleport` exists; Potassium keeps every queued string (a reload in the same server queued a second copy → two loads after teleport). Guard fixes it: lobby → lobby rejoin gave exactly one load.
