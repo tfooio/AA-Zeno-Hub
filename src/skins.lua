@@ -41,6 +41,21 @@ local function score(o) return depth(o.unit_id) * 1e9 + #(o.traits or {}) * 1e7 
 
 Skins.score = score
 
+-- A unit that still has an evolved form gets nothing from a skin (user, 2026-11-02): the skin only counts on evolved units and on units that never evolve.
+local evolvesTo = {}
+for _, d in Units do if d.evolved and d.evolved.from then evolvesTo[d.evolved.from] = true end end
+Skins.canEvolve = function(unitId) return evolvesTo[unitId] == true end
+
+-- Summer Pearl bonus of a worn summer skin by its rarity (user: Bulby's Epic skin +5%, Homura's Legendary +25%, Mythic skins +50%; Rare and
+-- Common are not known and count 0).
+local PEARL = { Epic = 5, Legendary = 25, Mythic = 50 }
+function Skins.pearlBoost(o)
+    local id = o.skin and o.skin._skin_id
+    local sk = id and SkinData[id]
+    if not (sk and isSummer(sk)) or evolvesTo[o.unit_id] then return 0 end
+    return PEARL[sk._skin_rarity] or 0
+end
+
 -- Returns a list of { skin, item, unit, wearing } to apply.
 function Skins.plan()
     local pd = profile()
@@ -66,7 +81,7 @@ function Skins.plan()
         local e = bySkin[id]
         local best
         for uuid, o in owned do
-            if not taken[uuid] and fits(e.sk, o.unit_id) and (not best or score(o) > score(owned[best])) then best = uuid end
+            if not taken[uuid] and fits(e.sk, o.unit_id) and not evolvesTo[o.unit_id] and (not best or score(o) > score(owned[best])) then best = uuid end
         end
         if best then
             taken[best] = true
@@ -114,6 +129,7 @@ function Skins.run()
     busy = true
     local ok, err = pcall(function()
         local plan = Skins.plan()
+        if #plan == 0 then return end -- also called before every Hunt: say nothing when there is nothing to do
         local done = 0
         for _, step in plan do
             if not alive() then break end

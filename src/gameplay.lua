@@ -384,7 +384,10 @@ table.insert(Hub.connections, game:GetService("ReplicatedStorage").endpoints.ser
     local c = cardOf(options[best].title)
     task.wait(0.5) -- let the game finish opening its own choice UI
     local ok, err = pcall(Game.invoke, "select_roguelike_option", best)
-    if ok then picked[c] = (picked[c] or 0) + 1 end
+    if ok then
+        picked[c] = (picked[c] or 0) + 1
+        if Hub.Summer then Hub.Summer.cardPicked(c, waveVal.Value, titles) end -- Summer run logger / card tuner
+    end
     Core.log("auto modifier", c, "slot", tostring(best), ok and "" or tostring(err))
 end))
 

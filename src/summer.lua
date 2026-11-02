@@ -13,6 +13,9 @@ if cfg.enable == nil then cfg.enable = false end
 if cfg.manual == nil then cfg.manual = false end -- true: use the saved teams instead of the planner
 cfg.bleed = nil -- the Bleed Instead of Slow toggle is gone (user): see Summer.avoidCard
 cfg.edit = cfg.edit or "default"
+cfg.needVegito = cfg.needVegito or {} -- weather -> true once it was lost twice in a row without the Vegito pair
+cfg.losses = cfg.losses or {} -- weather -> losses in a row
+cfg.tune = cfg.tune or { L = 1 } -- card tuner: how many debuff cards a run takes (raised after a win, lowered after a loss)
 
 local Summer = {}
 local Units, Weather = Game.data("Units"), Game.data("Weather")
@@ -145,6 +148,20 @@ function Summer.plan(w, owned)
     end
     local function take(c) if c then used[c.id] = true end return c end
     local function dps(c) return not (c.r.farm or c.r.buffer or c.d._show_as_buff_unit) and (c.d.damage or 0) > 0 end
+    -- Summer Pearl bonus (user, 2026-11-02): evolved Mythic units +50%, a worn Mythic skin +50%, Legendary +25%, Epic +5%, skins only on evolved units.
+    local function boost(c) return (c.d.rarity == "Mythic" and c.d.evolved and 50 or 0) + Hub.Skins.pearlBoost(c.o) end
+    -- Carry pick: the most pearl bonus among the units that are at least a quarter as strong as the strongest candidate, then the strongest.
+    local function carry(filter)
+        local top = 0
+        for _, c in cands do if not used[c.id] and filter(c) then top = math.max(top, score(c)) end end
+        local pick
+        for _, c in cands do
+            if not used[c.id] and filter(c) and score(c) >= top * 0.25 then
+                if not pick or boost(c) > boost(pick) or (boost(c) == boost(pick) and score(c) > score(pick)) then pick = c end
+            end
+        end
+        return pick
+    end
 
     local team, notes = { "", "", "", "", "", "" }, {}
     team[1] = take(cands[BULBY]) and BULBY or ""
@@ -161,22 +178,24 @@ function Summer.plan(w, owned)
     end
     if sup then team[3] = take(sup).id end
 
-    -- DPS: the Vegito pair when both are there (not in Blizzard while a fire unit is owned), else the best two; Blizzard needs a fire unit.
-    local fire = best(function(c) return c.r.fire and dps(c) and usable(c) end)
+    -- DPS: the carries with the most pearl bonus (see carry); Blizzard needs a fire unit. The Vegito pair is used only for a weather that could not be
+    -- cleared without it (cfg.needVegito, set by the run logger after two losses in a row there; user: currency first unless the stage is not beatable).
+    local fire = carry(function(c) return c.r.fire and dps(c) and usable(c) end)
     local carrot, vego = cands[CARROT], cands[VEGO]
     local d1, d2
-    if carrot and vego and usable(carrot) and usable(vego) and not (w == "snow" and fire) then
+    if cfg.needVegito[w] and carrot and vego and usable(carrot) and usable(vego) and not (w == "snow" and fire) then
         d1, d2 = take(carrot), take(vego)
-        table.insert(notes, "Vegito pair")
+        table.insert(notes, "Vegito pair (needed)")
     else
         if w == "snow" and fire then d1 = take(fire) end
-        d1 = d1 or take(best(function(c) return dps(c) and usable(c) end))
-        d2 = take(best(function(c) return dps(c) and usable(c) end))
+        d1 = d1 or take(carry(function(c) return dps(c) and usable(c) end))
+        d2 = take(carry(function(c) return dps(c) and usable(c) end))
+        if d1 and d2 then table.insert(notes, ("pearl bonus %d%%"):format(boost(d1) + boost(d2))) end
     end
     if d1 then team[4] = d1.id end
     if d2 then team[5] = d2.id end
     if team[3] == "" then -- no slow or bleed unit: a third damage dealer
-        local d3 = take(best(function(c) return dps(c) and usable(c) end))
+        local d3 = take(carry(function(c) return dps(c) and usable(c) end))
         if d3 then team[3] = d3.id end
     end
 
@@ -263,6 +282,7 @@ local function hunt()
     local w = Summer.weather()
     if not w then return end
     busyUntil = os.clock() + 40
+    pcall(Hub.Skins.run) -- summer skins on the best evolved copies first: they carry pearl bonus and damage (nothing to do = silent)
     local t, text = teamFor(w)
     Core.log("summer: team for", text or "-")
     if t and not Summer.apply(t, weatherName(w)) then
@@ -333,15 +353,31 @@ Summer.piloting = pilotOn -- src/match.lua: an autopilot Hunt always replays, wh
 -- stat buffs first, special / weather cards next, then the debuff cards from the mildest up. Lower number = picked first.
 local BUFF_ORDER = { "Yen", "Attack", "Range", "Active Cooldown", "Cooldown", "Boss Damage", "Double Attack", "Random Blessings", "Explosive Deaths", "New Path" }
 local DEBUFF_ORDER = { "Enemy Health", "Plated Enemies", "Resistant Enemies", "Spellproof Enemies", "Enemy Shield", "Random Curses", "Enemy Regen", "Enemy Speed" }
-function Summer.cardRank(card)
-    if not pilotOn() then return nil end
+local function parseCard(card)
     local name = tostring(card):gsub("^%W+%s*", ""):gsub("^%-%s*", "")
     local base, tier = name:match("^(.-)%s+([IV]+)$")
-    base = base or name
-    tier = ({ I = 1, II = 2, III = 3 })[tier or ""] or 1
-    for i, n in DEBUFF_ORDER do if base == n then return 500 + i * 10 + tier end end
+    return base or name, ({ I = 1, II = 2, III = 3 })[tier or ""] or 1
+end
+
+-- Card tuner (user, 2026-11-02: maximize currency while still clearing the stage). Debuff cards raise the pearl reward and the risk. A run takes
+-- cfg.tune.L debuff cards (the mildest first) and otherwise buffs; the run logger raises L after a win and lowers it after a loss, so it settles
+-- at the hardest setting that still wins. A card is forced when only debuffs are offered.
+local run = { cards = {}, debuffs = 0 }
+function Summer.cardRank(card)
+    if not pilotOn() then return nil end
+    local base, tier = parseCard(card)
+    for i, n in DEBUFF_ORDER do
+        if base == n then return (run.debuffs < cfg.tune.L and 50 or 500) + i * 10 + tier end
+    end
     for i, n in BUFF_ORDER do if base == n then return 100 + i * 10 + (4 - tier) end end -- a higher tier of a buff first
     return 300 -- weather and other special cards
+end
+
+function Summer.cardPicked(card, wave, offered)
+    if not pilotOn() then return end
+    table.insert(run.cards, { wave = wave, card = card, offered = offered })
+    local base = parseCard(card)
+    if table.find(DEBUFF_ORDER, base) then run.debuffs += 1 end
 end
 
 local bleedOnHotbar
@@ -355,6 +391,53 @@ function Summer.avoidCard(card)
         end
     end
     return not bleedOnHotbar
+end
+
+-- Run logger (Data/summer_runs.jsonl, one JSON line per Hunt round) and the tuner's update. The pearl reward is stored as the game sends it.
+if not LOBBY then
+    local HttpService = game:GetService("HttpService")
+    local function hotbarRecord()
+        local out = {}
+        local ok, col = pcall(function() return Game.loader().load_client_service(script, "GUIService").session.collection.collection_profile_data end)
+        if not ok then return out end
+        for slot = 1, 6 do
+            local uuid = col.equipped_units[slot] or col.equipped_units[tostring(slot)]
+            local o = uuid and col.owned_units[uuid]
+            if o then out[slot] = { unit = o.unit_id, skin = o.skin and o.skin._skin_id, xp = math.floor(o.xp or 0) } end
+        end
+        return out
+    end
+    table.insert(Hub.connections, { Disconnect = Core.on("game_finished", function(result)
+        if not pilotOn() or type(result) ~= "table" then return end
+        local w = Summer.weather()
+        local stats = result.stats or {}
+        local victory = result.victory == true
+        local rewards = {}
+        for k, v in result.resource_reward or {} do rewards[tostring(k)] = tonumber(v) or 0 end
+        local rec = {
+            date = os.date("!%Y-%m-%dT%H:%M:%SZ"), weather = w, map = Game.loader().LevelData.map, victory = victory,
+            waves = stats.waves_completed, time = stats.time_taken, kills = stats.kills, L = cfg.tune.L, debuffs = run.debuffs,
+            cards = run.cards, team = hotbarRecord(), needVegito = cfg.needVegito[w] == true, rewards = rewards, gems = result.gem_reward,
+        }
+        local path = Core.paths.data .. "/summer_runs.jsonl"
+        local line = HttpService:JSONEncode(rec) .. "\n"
+        pcall(function() if isfile(path) then appendfile(path, line) else writefile(path, line) end end)
+        -- Tuner: L follows the result; two losses in a row at a weather switch it to the Vegito pair, four wins in a row there try the boost team again.
+        cfg.tune.L = victory and math.min(cfg.tune.L + 1, 8) or math.max(cfg.tune.L - 1, 0)
+        if victory then
+            cfg.losses[w] = 0
+            cfg.wins = cfg.wins or {}
+            cfg.wins[w] = (cfg.wins[w] or 0) + 1
+            if cfg.needVegito[w] and cfg.wins[w] >= 4 then cfg.needVegito[w] = nil cfg.wins[w] = 0 end
+        else
+            cfg.losses[w] = (cfg.losses[w] or 0) + 1
+            if cfg.wins then cfg.wins[w] = 0 end
+            if cfg.losses[w] >= 2 then cfg.needVegito[w] = true end
+        end
+        Core.log(("summer: run %s %s %s waves %s debuff cards %d -> tuner L %d%s"):format(tostring(w), rec.map, victory and "WIN" or "loss", tostring(rec.waves), run.debuffs, cfg.tune.L, cfg.needVegito[w] and " (Vegito pair needed)" or ""))
+        run = { cards = {}, debuffs = 0 }
+        Core.save_config()
+    end) })
 end
 
 function Summer.pilot(defaults, methods)
