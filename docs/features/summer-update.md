@@ -65,6 +65,19 @@ Know which hub features the update can break, in what order to check them, and w
 - Enemy weakness in Tournaments/portals/Mansion/Daily Challenge multiplies damage on top of all buffs.
 - Violentine's resurrected enemies: up to 10x her damage as health. Idol was not nerfed (fixed).
 
+## Summer Hunt facts read from game data (2026-11-01, lobby)
+- `Levels.summer2_event`: gamemode `raid`, infinite with 50 bound waves (`_override_infinite_bound_waves=50`, template `summer2_template`), `_MATCHMAKING` max 6 players, `_OVERRIDE_CAN_REPLAY=true`, **`_roguelike_mode`** present. So the Hunt cards use the roguelike remotes our Auto Modifier already hooks (`show_roguelike_options`, `select_roguelike_option`, plus new `focus_roguelike_option`, `show_roguelike_vote_result`). Do not delete the modifier code; only its card list (April cards) changes. Also `Levels.summer2_portal_final`.
+- `Weather` data (ids): clear, underwater (Flooded), mana (Magical), downpour (Stormy), meteor_shower (Starfall), windy, sandstorm, rain, fire (Inferno), snow (Blizzard). Effects as in the update log; extra numbers: Magical +150 Physical resistance and +25% Magic damage; Sandstorm +75 Magic resistance, +25% Physical damage, enemies invulnerable for the first 20% of the path; Stormy range -30%, lightning stuns the unit with the most yen spent for 3 s every 10 s (farms safe); Windy lifts 20% of enemies (not bosses); Inferno enemies +50% speed, immune to slow and stun, best path ground burning. Events `change_weather_effects`, `weather_lightning_strike`. The event pad has a `Weather` value (was `meteor_shower`): probably the current weather, UNVERIFIED.
+- Loadouts: `save_team_loadout`, `load_team_loadout`, `clear_team_loadout`, `change_team_loadout_name` remotes exist (args UNVERIFIED).
+- Fusion: `fusion_units`, `request_fusion_information` remotes exist (Vegito); `Units.vegito` = "Fused Hero", cost 112150, damage 30000, range 33, cooldown 5.5, physical; `goku_ssj3_evolved` = Carrot (Ultra, hill unit, range 22), `vegeta_majin_evolved` = Vego (Mage II, range 19). Mechanism UNVERIFIED.
+
+## Skins (user note 2026-11-01: summer skins buff yen/pearl rates and damage)
+- `Skins` data: `{id, for_unit, name, _skin_rarity, _skin_set, _damage_boost, blessing}`. The `blessing` id (in `Blessings`) is only an animation set; the currency-rate effect is NOT in that data (UNVERIFIED where it lives: probably the unit's setup script or the server).
+- `_skin_set == "summer2"` (this event): bulma_summer 0, frieren 1, gilgamesh 1.5, giselle 2 (Mythic), homura 2, ichigo 50 (Rare), law_2 1, saber 2.5, sakamoto 1. Older `*_summer` skins (armin, diane, kirito, tatsumaki, rukia, ...) have another set. What the numbers mean (percent? multiplier?) is UNVERIFIED: compare a placed unit's `_stats.damage` with and without the skin.
+- Where it lives: skins are unique inventory items (`pd.inventory.unique_items[i].item_id = "<unit>_<set>_skin"`, 321 unique items on this account); an equipped skin is `owned_units[uuid].skin = {__save_item_info = <the item>, _skin_id}`. Applying looks like `use_unique_item(skinItemUuid, {unit_uuid = unitUuid})` (from the inventory UI code, not run); `remove_skin(unitUuid)` takes it off. `equip_unit_cosmetic` is a different thing.
+- This account: owns bulma_summer x2, ichigo_summer x17, sakamoto_summer x1, hoshino_summer x1, plus older summers; Bulby (slot 6) wears `bulma_christmas`, homura_evolved wears `homura_summer`, leafa wears halloween.
+- Planned: Summer tab "Equip best summer skins": for each unit with a summer skin item, put it on the best owned copy of that unit (planner score), skip units already wearing it. The team scorer must read the equipped skin (`owned_units[uuid].skin._skin_id`).
+
 ## Open questions
 - Does Next (`next_story`) also restart in place? Not tested.
 - Does seamless replay apply to Raids/Portals/Challenges the same way (the hub only tested Story)?
