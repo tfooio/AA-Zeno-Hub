@@ -106,7 +106,7 @@ local function mine()
         local st = u:FindFirstChild("_stats")
         local owner = st and st:FindFirstChild("player")
         local aa = st and st:FindFirstChild("active_attack")
-        if owner and owner.Value == LP and st:FindFirstChild("id") and hotbarIds[st.id.Value] and aa and aa.Value ~= "" and aa.Value ~= "nil" then -- no ability: the game stores the text "nil"
+        if owner and owner.Value == LP and st:FindFirstChild("id") and hotbarIds[st.id.Value] and aa and aa.Value ~= "" and aa.Value ~= "nil" and not (Core.config.autoplay and Core.config.autoplay.fuse and tostring(aa.Value):find("fusion")) then -- no ability: the game stores the text "nil"; the fusion is Auto Play's (Auto Fuse picks the unit)
             table.insert(out, u)
         end
     end

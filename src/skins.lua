@@ -130,7 +130,7 @@ function Skins.run()
 end
 
 if Hub.UI and Hub.UI.Tabs then
-    local box = Hub.UI.Tabs.Lobby:AddLeftGroupbox("Summer Skins", "sun")
+    local box = Hub.UI.Tabs.Summer:AddRightGroupbox("Summer Skins", "shirt")
     if Hub.mode ~= "lobby" then box:AddLabel("Works in the lobby only.", true) end
     box:AddToggle("SkinsAll", { Text = "Include older summer skins", Tooltip = "Off: only this event's skins. On: every owned *_summer skin too.", Default = cfg.all, Callback = function(v) cfg.all = v Core.save_config() end })
     box:AddButton({ Text = "Show Plan", Tooltip = "Lists which skin would go on which unit. Changes nothing.", Func = function()

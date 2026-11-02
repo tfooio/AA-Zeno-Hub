@@ -14,7 +14,7 @@ local METHODS = { "Cheapest first (farms first)", "Smart (best value per yen)", 
 local KINDS = { "Enemy path (auto)", "My saved position" }
 local PRIOS = { "Game default", "first", "last", "strongest", "weakest", "closest", "farthest" }
 local defaults = {
-    enable = false, upgrade = false, upgrade_place = false, focus_farm = false, opening = true,
+    enable = false, upgrade = false, upgrade_place = false, focus_farm = false, opening = true, fuse = true,
     order = six(function(i) return i end), wave = six(function() return 0 end), limit = six(function() return 0 end),
     ulimit = six(function() return 0 end), uorder = six(function(i) return i end), uwave = six(function() return 0 end),
     method = METHODS[1], priority = PRIOS[1], boss_priority = PRIOS[1], mode_preset = {},
@@ -139,6 +139,7 @@ if Tabs then
     end })
     a1:AddToggle("AutoPlayOpening", { Text = "Smart Opening", Tooltip = "When your first unit is too expensive, place farm units first instead of waiting.", Default = cfg.opening, Callback = set("opening") })
     a1:AddToggle("AutoPlayUpgradePlace", { Text = "Upgrade Between Placements", Tooltip = "One upgrade after every placement. Off: place everything first, then upgrade.", Default = cfg.upgrade_place, Callback = set("upgrade_place") })
+    a1:AddToggle("AutoPlayFuse", { Text = "Auto Fuse Vegito", Tooltip = "With Carrot (Ultra) and Vego (Mage II) both on the hotbar: upgrades them only to level 7, casts the fusion on the better one (stat potentials, level, relic), then upgrades the Fused Hero to its maximum.", Default = cfg.fuse, Callback = set("fuse") })
     a1:AddDropdown("AP_Method", { Text = "Upgrade Method", Tooltip = "Cheapest first = buys any upgrade it can afford, farm units first, then the cheapest (never waits on an expensive one). The others: Smart = most damage per yen, or hotbar order, your own order, or the lowest level first. Upgrade Cap always applies.", Values = METHODS, Default = cfg.method, Callback = set("method") })
 
     local a2 = adv:AddTab("Position")
@@ -441,6 +442,48 @@ end
 local blacklist = {} -- cell key -> expiry (os.clock)
 local recent = {}    -- { pos, r, t } placed a moment ago, maybe not in _UNITS yet
 local hb -- hotbar, set when the loop starts
+
+-- Auto Fuse (docs/features/summer-update.md, verified 2026-11-01): Carrot and Vego get their fusion ability at upgrade 7 of 8, and
+-- the cast on either one returns true only when both are ready. They are capped at 7 (the last upgrade is wasted yen) and the cast
+-- goes to the better unit first (stat potentials, level, relic). Vegito (not on the hotbar) is then upgraded by upgradeList.
+local FUSE_CARROT, FUSE_VEGO, FUSE_LEVEL = "goku_ssj3_evolved", "vegeta_majin_evolved", 7
+local function fuseOn()
+    if not (cfg.fuse and hb) then return false end
+    local c, v
+    for _, h in hb do
+        if h.id == FUSE_CARROT then c = true elseif h.id == FUSE_VEGO then v = true end
+    end
+    return c and v
+end
+-- shortcut: the game's own rule for whose stats Vegito keeps is unknown; this ranks potentials x2 + range + speed + level + relic. Check it when it is known.
+local function fuseScore(u)
+    local ok, col = pcall(function() return Game.loader().load_client_service(script, "GUIService").session.collection.collection_profile_data end)
+    local o = ok and col.owned_units[u._stats.uuid.Value]
+    if not o then return 0 end
+    local ts = o.trait_stats or {}
+    return (ts.potency_stat or 1) * 2 + (ts.range_stat or 1) + (ts.speed_stat or 1) + (o.xp or 0) / 4.4e6 + (o._equipped_relic and 0.3 or 0)
+end
+local lastFuse = 0
+local function tryFuse(units)
+    if not fuseOn() or os.clock() - lastFuse < 3 then return end
+    local ready, has = {}, {}
+    for _, u in units do
+        local id = u._stats.id.Value
+        local aa = u._stats:FindFirstChild("active_attack")
+        if (id == FUSE_CARROT or id == FUSE_VEGO) and aa and tostring(aa.Value):find("fusion") then
+            table.insert(ready, u)
+            has[id] = true
+        end
+    end
+    if not (has[FUSE_CARROT] and has[FUSE_VEGO]) then return end
+    lastFuse = os.clock()
+    table.sort(ready, function(a, b) return fuseScore(a) > fuseScore(b) end)
+    for _, u in ready do
+        local ok, res = pcall(Game.invoke, "use_active_attack", u)
+        Core.log(("autoplay fuse cast on %s -> %s (score %.2f)"):format(u._stats.id.Value, tostring(ok and res), fuseScore(u)))
+        if ok and res then return end
+    end
+end
 
 -- Everything standing (or planned): { pos, r, range, attacks }
 local function placedList(units, virtual)
@@ -889,6 +932,7 @@ local function upgradeList(units)
             local st = u._stats
             local lvl, max = st.upgrade.Value, st.max_upgrade.Value
             local goal = lim > 0 and math.min(lim, max) or max
+            if (st.id.Value == FUSE_CARROT or st.id.Value == FUSE_VEGO) and fuseOn() then goal = math.min(goal, FUSE_LEVEL) end
             if lvl < goal then
                 local def = extra or hb[slot].def
                 local step = def.upgrade and def.upgrade[lvl + 1]
@@ -905,7 +949,10 @@ local function upgradeList(units)
                 end
                 -- only a farm upgrade that cannot pay back before the last wave is skipped; a level that slows a unit still counts (range, new attacks)
                 if not (farm and value < 0) then
-                    table.insert(list, { unit = u, slot = slot, id = st.id.Value, lvl = lvl, cost = cost, late = lim == -1, farm = cfg.focus_farm and farm, isfarm = farm, value = value })
+                    -- Auto Fuse: Carrot, Vego (up to 7) and the Fused Hero come right after the farms, whatever the method.
+                    local id = st.id.Value
+                    local prio = (id == FUSE_CARROT or id == FUSE_VEGO or id == "vegito") and fuseOn()
+                    table.insert(list, { unit = u, slot = slot, id = id, lvl = lvl, cost = cost, late = lim == -1, farm = cfg.focus_farm and farm, isfarm = farm, prio = prio, value = value })
                 end
             end
         end
@@ -913,6 +960,9 @@ local function upgradeList(units)
     local method = cfg.method
     table.sort(list, function(a, b)
         if a.late ~= b.late then return b.late end
+        local ta = (a.farm or (method == METHODS[1] and a.isfarm)) and 0 or a.prio and 1 or 2
+        local tb = (b.farm or (method == METHODS[1] and b.isfarm)) and 0 or b.prio and 1 or 2
+        if ta ~= tb then return ta < tb end
         if method == METHODS[1] then -- farms first, then the cheapest
             if a.isfarm ~= b.isfarm then return a.isfarm end
             if a.cost ~= b.cost then return a.cost < b.cost end
@@ -939,6 +989,7 @@ end
 local function pickUpgrade(list, money, rate)
     local first = list[1]
     if not first or money >= first.cost then return first end
+    if first.prio and (first.cost - money) / rate <= 20 then return first end -- save up for the fusion path instead of buying cheaper units first
     if cfg.method == METHODS[1] then -- anything affordable, in the list's order (farms first, then the cheapest)
         for _, e in list do if money >= e.cost then return e end end
         return first
@@ -1224,6 +1275,7 @@ function AutoPlay.start()
                 if finished and finished.Value then status("match finished") lastProgress = os.clock() task.wait(2) return end
                 if macroOwns() then status("a stage macro is playing") lastProgress = os.clock() task.wait(1) return end
                 local units = myUnits()
+                tryFuse(units)
                 local money = LP._stats.resource.Value
                 local rate = income(money)
                 local list, count = eligible(units)
