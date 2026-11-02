@@ -39,6 +39,8 @@ end
 -- Evolved first, then more traits, then more xp.
 local function score(o) return depth(o.unit_id) * 1e9 + #(o.traits or {}) * 1e7 + (o.xp or 0) end
 
+Skins.score = score
+
 -- Returns a list of { skin, item, unit, wearing } to apply.
 function Skins.plan()
     local pd = profile()

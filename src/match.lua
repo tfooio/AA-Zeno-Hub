@@ -104,6 +104,8 @@ function Match.finish_chain(victory)
     end
     -- Relic Farm: a farm run ends in the lobby, where the inventory is read and the next stage chosen.
     if Hub.Relics and Hub.Relics.want_lobby() then return { { "teleport_back_to_lobby" } } end
+    -- Summer Hunt: the hour changed, so the next weather may need another team (src/summer.lua).
+    if Hub.Summer and Hub.Summer.want_lobby() then return { { "teleport_back_to_lobby" } } end
     local chain = {}
     local function check(fn)
         local ok, res = pcall(fn, victory)

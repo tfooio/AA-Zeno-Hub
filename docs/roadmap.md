@@ -33,7 +33,8 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 | 15 | Hosted build for friends | — | done: public repo tfooio/zeno-hub-dist, one-line loadstring (tools/publish_dist.py --push to update) |
 | 17 | Summer 2026 update: re-verify (seamless replay first), then Summer Hunt joiner / card votes, Mansion multiplayer, Celestial Compass | in progress 2026-11-01: remotes diffed, seamless replay verified and match flow/macro patched (features/summer-update.md); Next, raids, abilities, Summer Hunt still to check |
 | 18 | Summer Skins (equip owned summer skins on the best unit copy) | built 2026-11-01 (src/skins.lua, Summer tab; features/summer-update.md) |
-| 19 | Auto Fuse Vegito in Auto Play | built and tested 2026-11-01 (features/summer-update.md); next: Summer tab Hunt toggle + weather-to-team presets |
+| 19 | Auto Fuse Vegito in Auto Play | built and tested 2026-11-01 (features/summer-update.md) |
+| 20 | Summer tab: Auto Summer Hunt + weather teams (manual presets) | built 2026-11-01, join and equip tested (src/summer.lua); next: the team planner that fills the presets, Summer card choices |
 | 16 | Goal farming (relics, crafting recipes) | our extra | built 2026-10-26 (features/relics.md); planner tested read-only, real craft and farm run not yet run |
 
 ## Full feature checklist (mirrors Nousigi)
