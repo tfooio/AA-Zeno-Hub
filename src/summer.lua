@@ -330,7 +330,9 @@ local function summonBanner()
             end
             if not taken then Core.log("ERROR summer banner: a pull of", n, "was not taken") return end
             Core.log("summer banner: summoned", n, "pearls left", pearls())
-            task.wait(3.4)
+            task.wait(1.5) -- the new items arrive a moment after the pearls drop
+            if cfg.sellSkins.enable then pcall(Summer.sellSkins) end -- right after each pull, not on the loop's timer: a full inventory refuses new items
+            task.wait(1.9) -- 3.4 s in all, the server's cooldown between pulls
         end
     end
 end
@@ -375,7 +377,18 @@ local function skinsToSell()
     return list
 end
 Summer.skinsToSell = skinsToSell
+local selling = false -- the loop and the summon both call it
 function Summer.sellSkins()
+    if selling then return 0 end
+    selling = true
+    local ok, res = pcall(function()
+        return Summer.sellSkinsNow()
+    end)
+    selling = false
+    if not ok then error(res, 0) end
+    return res
+end
+function Summer.sellSkinsNow()
     local list = skinsToSell()
     local pd = profile()
     local function have() local n = 0 for _ in pd.inventory.unique_items do n += 1 end return n end
@@ -392,7 +405,7 @@ if LOBBY then
     task.spawn(function()
         while alive() do
             if cfg.sellSkins.enable then local ok, err = pcall(Summer.sellSkins) if not ok then Core.log("ERROR summer sell skins", err) end end
-            task.wait(30)
+            task.wait(4) -- the inventory fills 10 skins every 3.4 s while Auto Summon runs
         end
     end)
 end
