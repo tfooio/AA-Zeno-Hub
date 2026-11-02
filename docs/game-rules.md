@@ -6,7 +6,8 @@ Source: the user (told in chat, 2026-10-22) unless marked. Everything here is UN
 Story, Legend Stages, Raids, Infinity Mansion, Challenges (Daily and Half-Hourly, rotating rewards and modifiers), Dungeon, Portals, Cursed Womb. Limited modes (Fool's Hunt) are ignored.
 
 ## Flow
-- Lobby is a separate place from the match. No seamless replay: Replay and Next both teleport.
+- Lobby is a separate place from the match. Before the 2026-11-01 Summer update Replay and Next both teleported; the update adds Seamless Replay (BETA): VERIFIED 2026-11-01 for Story, the match restarts in place with no teleport and ~35 s of loading; Next is untested (features/summer-update.md).
+- Unit slots 5 and 6 are unlocked for everyone since Summer 2026 (told by the update log, UNVERIFIED).
 - Hotbar: 6 slots. One unit per slot, no duplicate units; one unit is placed several times from its slot (placement cap, up to 6 for Erwin). Erwin costs 800 yen.
 - UI facts from a screenshot: upgrade hotkey is R; the target button cycles targeting (shows "First"); farm units (e.g. Bulby, tags GRND/FARM) can be UNSELLABLE; the hotbar shows the placement cost per slot; an eye icon toggles the range preview; top HUD shows money, wave and base HP.
 

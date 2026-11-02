@@ -31,7 +31,8 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 | 13 | Dungeon + Dungeon Run + Assassin Contract + Portal joiners | Joiner | partial: Dungeon Run built, see features/dungeon.md |
 | 14 | Misc, Settings, failsafe, config import/export | Misc, Settings | built 2026-10-26 (features/misc-settings.md); match-only parts, real kick and webhook send not run. External relaunch via RAM+Nexus verified (features/relaunch.md) |
 | 15 | Hosted build for friends | — | done: public repo tfooio/zeno-hub-dist, one-line loadstring (tools/publish_dist.py --push to update) |
-| 16 | Goal farming (relics, crafting recipes) | our extra | later |
+| 17 | Summer 2026 update: re-verify (seamless replay first), then Summer Hunt joiner / card votes, Mansion multiplayer, Celestial Compass | in progress 2026-11-01: remotes diffed, seamless replay verified and match flow/macro patched (features/summer-update.md); Next, raids, abilities, Summer Hunt still to check |
+| 16 | Goal farming (relics, crafting recipes) | our extra | built 2026-10-26 (features/relics.md); planner tested read-only, real craft and farm run not yet run |
 
 ## Full feature checklist (mirrors Nousigi)
 Mark each row done in the feature's chat. `Own` = extra we add.

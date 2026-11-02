@@ -1,7 +1,8 @@
 # Remotes and client data (verified 2026-10-23, Potassium, lobby)
 
 Lobby PlaceId `8304191830`. Game version string `_LATEST_UPDATE = "april 20.4.1"`.
-All client→server calls are RemoteFunctions in `ReplicatedStorage.endpoints.client_to_server` (180 of them), called with `:InvokeServer(...)`. Server→client events are in `endpoints.server_to_client`. Arguments below are read from the game's own decompiled client code (`EndpointsClient.invoke_server(name, ...)`).
+2026-11-01 (Summer update): 218 client→server remotes, everything below still present; new ones listed in features/summer-update.md. `vote_lose_game` (no args) ends the match as a loss, handy for tests.
+All client→server calls are RemoteFunctions in `ReplicatedStorage.endpoints.client_to_server` (180 of them before the update), called with `:InvokeServer(...)`. Server→client events are in `endpoints.server_to_client`. Arguments below are read from the game's own decompiled client code (`EndpointsClient.invoke_server(name, ...)`).
 
 ## Joining (lobby) - TESTED LIVE
 | Call | Args | Result |
