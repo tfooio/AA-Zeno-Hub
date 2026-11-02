@@ -152,7 +152,13 @@ local function cast(u, why)
     local ok, res = pcall(Game.invoke, "use_active_attack", u)
     if not ok or res ~= true then
         failedAt[u] = os.clock()
-        Core.log("ability", u._stats.id.Value, why, "->", tostring(res))
+        -- what the unit looked like when the server said no (cooldown stat, time since its last cast, active buffs), to find why
+        local st, on = u._stats, {}
+        for _, b in u:FindFirstChild("_buffs") and u._buffs:GetChildren() or {} do
+            if b:IsA("ValueBase") and b.Name ~= "damage_buff__magic" and b.Name ~= "damage_buff__physical" and tonumber(b.Value) and b.Value ~= 0 then table.insert(on, b.Name) end
+        end
+        local last, q = st:FindFirstChild("last_active_cast"), st:FindFirstChild("active_queued_or_using")
+        Core.log("ability", st.id.Value, why, "->", tostring(res), ("cd %.2f since %.1f queued %s buffs %s"):format(cooldown(u), last and tick() - last.Value or -1, tostring(q and q.Value), table.concat(on, ",")))
         return false
     end
     return true
@@ -230,7 +236,20 @@ local function runChain(id, units)
     end
     local u = c.units[c.step]
     local due = c.anchor and c.anchor + OFFSETS[c.step] or 0
-    if os.clock() >= due and ready(u) and not holdForExpiry(u, c.units) and cast(u, "chain " .. c.step) then
+    local done = false
+    if os.clock() >= due and ready(u) and not holdForExpiry(u, c.units) then
+        done = cast(u, "chain " .. c.step)
+        if not done then -- refused (or still blocked from a refusal): a later copy that is ready takes this slot
+            for j = c.step + 1, 4 do
+                local o = c.units[j]
+                if ready(o) and cast(o, "chain " .. c.step .. " (swap)") then
+                    c.units[c.step], c.units[j], done = o, u, true
+                    break
+                end
+            end
+        end
+    end
+    if done then
         if c.step == 1 then c.anchor = os.clock() end -- offsets count from the real first cast
         c.step += 1
         if c.step > 4 then

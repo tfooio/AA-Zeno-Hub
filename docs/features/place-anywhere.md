@@ -37,3 +37,6 @@ Toggle that lets a unit be placed on top of another unit and on the road (what G
 
 ## Files touched
 `src/gameplay.lua` (default `place_anywhere`, Game tab groupbox "Placement (match only)", wrapper after the `Hub.mode ~= "match"` guard).
+
+## Auto Play use (2026-10-26)
+- The ~0.75 stud rule is for default-size units only: a unit with a larger hitbox (Speedwagon radius 3) blocks about 2.1 studs around it, for other unit types as well (21:11 log, `auto-play.md`). Auto Play calls `spawn_unit` itself (no preview), so the client wrapper is not involved; the server rules above are what matters. With `Place Anywhere` on, Auto Play's `Pack Units Tight` skips the road/unit ghost check and packs units 1.0 stud apart (see `auto-play.md`).

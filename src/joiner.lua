@@ -16,6 +16,7 @@ local defaults = {
     challenge = { enable = false, rewards = {}, done = nil },
     daily = { enable = false, done = nil },
     mansion = { enable = false, hard = false },
+    relics = { enable = false },
 }
 for k, v in defaults do if cfg[k] == nil then cfg[k] = v end end
 
@@ -151,9 +152,15 @@ function modes.dungeon()
     return { direct = { "dungeon_enter_room", room } }
 end
 
+-- Relic Farm (src/relics.lua): crafts what is complete, then returns the stage that drops the missing ingredient.
+function modes.relics()
+    if not Hub.Relics then return nil, "no relics module" end
+    return Hub.Relics.plan()
+end
+
 -- UI name -> mode key; cfg.order is the user's priority (first = tried first).
-local MODES = { World = "world", Legend = "legend", Raid = "raid", ["Infinity Mansion"] = "mansion", Challenge = "challenge", ["Daily Challenge"] = "daily", ["Dungeon Run"] = "dungeon" }
-local MODE_NAMES = { "World", "Legend", "Raid", "Infinity Mansion", "Challenge", "Daily Challenge", "Dungeon Run" }
+local MODES = { World = "world", Legend = "legend", Raid = "raid", ["Infinity Mansion"] = "mansion", Challenge = "challenge", ["Daily Challenge"] = "daily", ["Dungeon Run"] = "dungeon", ["Relic Farm"] = "relics" }
+local MODE_NAMES = { "World", "Legend", "Raid", "Infinity Mansion", "Challenge", "Daily Challenge", "Dungeon Run", "Relic Farm" }
 -- A mode missing from the saved order (new mode, or a cleared slot) goes to the end, so it still runs.
 for _, n in MODE_NAMES do
     if not table.find(cfg.order, n) then
@@ -190,8 +197,10 @@ local function try(mode)
     if plan.level and Game.invoke("request_lock_level", pad.Name, plan.level, true, plan.diff) ~= true then
         Core.log("joiner: lock refused", mode, plan.level)
         Game.invoke("request_leave_lobby", pad.Name)
+        if plan.on_fail then plan.on_fail() end
         return false
     end
+    if plan.on_join then plan.on_join() end
     if plan.tag then cfg[mode].done = plan.tag end
     Core.save_config() -- before the teleport (OnTeleport does not fire)
     -- Pads preset by the server (challenge, daily) ignore request_start_game and start when their timer ends.
@@ -275,5 +284,5 @@ if Tabs then
     daily:AddToggle("JoinDaily", { Text = "Auto Join Daily Challenge", Tooltip = "Solo, from the daily pad (no matchmaking).", Default = cfg.daily.enable, Callback = set(cfg.daily, "enable") })
 end
 
-Joiner.modes, Joiner.highest = modes, highest
+Joiner.modes, Joiner.highest, Joiner.unlocked = modes, highest, unlocked
 return Joiner

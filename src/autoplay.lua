@@ -18,7 +18,7 @@ local defaults = {
     order = six(function(i) return i end), wave = six(function() return 0 end), limit = six(function() return 0 end),
     ulimit = six(function() return 0 end), uorder = six(function(i) return i end), uwave = six(function() return 0 end),
     method = METHODS[1], priority = PRIOS[1], boss_priority = PRIOS[1], mode_preset = {},
-    distance = 50, ground = 60, hill = 80, margin = 0.3,
+    distance = 50, ground = 60, hill = 80, margin = 0.3, pack = true,
     kind = {}, mid = {}, slotpos = {}, -- per stage key
     learned = {}, use_learned = true, -- per map: learned[map][slot] = { {x, y, z}, ... }
 }
@@ -145,6 +145,7 @@ if Tabs then
     local a2 = adv:AddTab("Position")
     ui.stage = a2:AddLabel("Stage: join a match", true)
     a2:AddSlider("AP_Gap", { Text = "Space Between Units", Tooltip = "Extra studs left between units (they only need to not touch).", Default = cfg.margin, Min = 0, Max = 6, Rounding = 1, Callback = set("margin") })
+    a2:AddToggle("AP_Pack", { Text = "Pack Units Tight", Tooltip = "Needs Place Anywhere on (Game tab). Units stand 1 stud apart around the path point and may stand on the road. Off: hitboxes must not touch, the road is avoided, Space Between Units applies.", Default = cfg.pack, Callback = set("pack") })
     ui.kind = a2:AddDropdown("AP_Kind", { Text = "Center Units On", Tooltip = "The enemy path (automatic), or a position you saved for this stage.", Values = KINDS, Default = KINDS[1], Callback = function(v)
         cfg.kind[stageKey()] = v ~= KINDS[1] and v or nil
         Core.save_config()
@@ -398,7 +399,13 @@ end
 
 -- The game's placement preview asks the unit's hitbox cylinder what it touches (other player hitboxes, _road, _bounds).
 -- We ask the same question with a ghost cylinder; _bounds lives in ReplicatedStorage, so a client-only copy sits in workspace.
-local ghost, ovp
+local ghost, ovp, ovpB
+-- Packed mode: Place Anywhere is on, so road and unit overlap are fine; the server only refuses a unit of the same type closer than ~0.75 studs.
+-- Measured 2026-10-26: default-size units (hitbox radius 1.87) were accepted at 1.0, but a Speedwagon (override radius 3) refused anything
+-- within 2.0 and accepted 2.18: larger hitboxes need ~0.75 x radius (shortcut: fits two data points; Bulma, radius 5, is a guess).
+local PACK = 1.0
+local function gapFor(a, b) local R = math.max(a, b) return R > 2 and 0.75 * R + 0.05 or PACK end
+local function packed() return cfg.pack and (Core.config.game or {}).place_anywhere end
 local function setupGhost()
     local folder = Instance.new("Folder")
     folder.Name = "ZenoGhost"
@@ -422,12 +429,19 @@ local function setupGhost()
     for i = #list, 1, -1 do if not list[i] then table.remove(list, i) end end
     ovp.FilterDescendantsInstances = list
     ovp.MaxParts = 50
+    if copy then -- bounds only (trees, walls: whether the server accepts them is unverified, so packed mode still avoids them)
+        ovpB = OverlapParams.new()
+        ovpB.FilterType = Enum.RaycastFilterType.Include
+        ovpB.FilterDescendantsInstances = { copy }
+        ovpB.MaxParts = 5
+    end
 end
-local function touches(pos, r)
+local function touches(pos, r, boundsOnly)
+    if boundsOnly and not ovpB then return end
     ghost.Size = Vector3.new(2.66, r * 2, r * 2)
     ghost.CFrame = CFrame.new(pos + Vector3.new(0, 1.33, 0)) * CFrame.Angles(0, 0, math.pi / 2)
     local units = workspace:FindFirstChild("_UNITS")
-    for _, part in workspace:GetPartsInPart(ghost, ovp) do
+    for _, part in workspace:GetPartsInPart(ghost, boundsOnly and ovpB or ovp) do
         if not (units and part:IsDescendantOf(units)) then return part end -- _road or _bounds
         if part.Name == "_hitbox" and part.Parent and CS:HasTag(part.Parent, "player_units") then return part end -- another player's unit
     end
@@ -585,7 +599,7 @@ local function rank(slot, h, placed, center, around, boost)
     for pass = 1, 3 do
         for _, pl in placed do
             if rankOf(pl) == pass then
-                local dist = pl.r + r0 + cfg.margin + 0.1
+                local dist = packed() and gapFor(pl.r, r0) or (pl.r + r0 + cfg.margin + 0.1)
                 local lift = pass == 1 and 2000 or (pass == 2 and 1000 or 0)
                 for _, dir in DIRS do touching(pl.pos.X + dir[1] * dist, pl.pos.Z + dir[2] * dist, dir[3], lift) end
             end
@@ -627,17 +641,18 @@ end
 local function spotFree(c, h, virtual)
     if (blacklist[c.key] or 0) > os.clock() then return false end
     local r = hitR(h.def)
-    if touches(c.pos, r) then return false end
+    local pk = packed()
+    if touches(c.pos, r, pk) then return false end
     local m = cfg.margin
     for _, v in virtual or {} do
-        if (Vector3.new(v.pos.X, 0, v.pos.Z) - Vector3.new(c.pos.X, 0, c.pos.Z)).Magnitude < r + v.r + m then return false end
+        if (Vector3.new(v.pos.X, 0, v.pos.Z) - Vector3.new(c.pos.X, 0, c.pos.Z)).Magnitude < (pk and gapFor(r, v.r) or r + v.r + m) then return false end
     end
     for i = #recent, 1, -1 do
         if os.clock() - recent[i].t > 3 then table.remove(recent, i)
-        elseif (Vector3.new(recent[i].pos.X, 0, recent[i].pos.Z) - Vector3.new(c.pos.X, 0, c.pos.Z)).Magnitude < r + recent[i].r + m then return false end
+        elseif (Vector3.new(recent[i].pos.X, 0, recent[i].pos.Z) - Vector3.new(c.pos.X, 0, c.pos.Z)).Magnitude < (pk and gapFor(r, recent[i].r) or r + recent[i].r + m) then return false end
     end
     -- the margin also applies to standing units (the ghost only needs them not to touch)
-    if m > 0 and touches(c.pos, r + m) then return false end
+    if not pk and m > 0 and touches(c.pos, r + m) then return false end
     return true
 end
 
@@ -698,6 +713,12 @@ local function place(slot, h, units, live)
         if checked % 60 == 0 then task.wait() end
         if not spotFree(c, h, placed) then continue end
         tries += 1
+        local tag = ""
+        if packed() then -- what the packed spot overlaps, and the distance to the nearest other unit (for the log)
+            local t, near = touches(c.pos, hitR(h.def)), math.huge
+            for _, pl in placed do near = math.min(near, (Vector3.new(pl.pos.X, 0, pl.pos.Z) - Vector3.new(c.pos.X, 0, c.pos.Z)).Magnitude) end
+            tag = (" packed%s near %.2f"):format(t and (t:IsDescendantOf(workspace._UNITS) and " on-unit" or " on-road") or "", near)
+        end
         local look = Vector3.new(center.X, c.pos.Y, center.Z)
         local cf = (look - c.pos).Magnitude > 0.1 and CFrame.lookAt(c.pos, look) or CFrame.new(c.pos)
         local before = os.clock()
@@ -712,7 +733,7 @@ local function place(slot, h, units, live)
         if res == true then
             counts.placed += 1
             table.insert(recent, { pos = c.pos, r = hitR(h.def), t = os.clock() })
-            logLine(("place slot %d %s %s at (%.0f, %.0f) score %.0f try %d checked %d wave %s money %.0f%s"):format(slot, h.id, c.cls, c.pos.X, c.pos.Z, c.score, tries, checked, tostring(workspace._wave_num.Value), LP._stats.resource.Value, c.learned and " learned" or ""))
+            logLine(("place slot %d %s %s at (%.1f, %.1f) score %.0f try %d checked %d wave %s money %.0f%s%s"):format(slot, h.id, c.cls, c.pos.X, c.pos.Z, c.score, tries, checked, tostring(workspace._wave_num.Value), LP._stats.resource.Value, c.learned and " learned" or "", tag))
             task.delay(1, function()
                 -- tag the model (Hill Percentage share) and set the target priority
                 for _, u in myUnits() do
@@ -744,7 +765,7 @@ local function place(slot, h, units, live)
         blacklist[c.key] = os.clock() + 120
         if msgd then
             counts.refused_pos += 1
-            logLine(("refused slot %d %s at (%.0f, %.1f, %.0f): %s"):format(slot, c.cls, c.pos.X, c.pos.Y, c.pos.Z, msgd))
+            logLine(("refused slot %d %s at (%.1f, %.1f, %.1f): %s%s"):format(slot, c.cls, c.pos.X, c.pos.Y, c.pos.Z, msgd, tag))
         else
             counts.refused_silent += 1
             silentRun += 1
@@ -758,7 +779,7 @@ local function place(slot, h, units, live)
                 logLine(("learned cap %d for slot %d %s (silent refusal)"):format(standing, slot, h.id))
                 return false, "cap"
             end
-            logLine(("refused slot %d %s at (%.0f, %.1f, %.0f): silent"):format(slot, c.cls, c.pos.X, c.pos.Y, c.pos.Z))
+            logLine(("refused slot %d %s at (%.1f, %.1f, %.1f): silent%s"):format(slot, c.cls, c.pos.X, c.pos.Y, c.pos.Z, tag))
         end
         task.wait(0.1)
     end

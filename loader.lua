@@ -114,6 +114,9 @@ if not ok then Hub.Core.log("ERROR lobby:", err) end
 ok, err = xpcall(function() Hub.Skins = Hub.require("skins") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR skins:", err) end
 
+ok, err = xpcall(function() Hub.Relics = Hub.require("relics") end, debug.traceback)
+if not ok then Hub.Core.log("ERROR relics:", err) end
+
 ok, err = xpcall(function() Hub.Party = Hub.require("party") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR party:", err) end
 
