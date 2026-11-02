@@ -5,3 +5,7 @@ Config/
 Logs/
 __pycache__/
 dist/
+
+# internal notes stay on this machine only
+docs/
+CLAUDE.md
