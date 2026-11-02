@@ -17,7 +17,7 @@ local defaults = {
     enable = false, upgrade = false, upgrade_place = false, focus_farm = false, opening = true, fuse = true,
     order = six(function(i) return i end), wave = six(function() return 0 end), limit = six(function() return 0 end),
     ulimit = six(function() return 0 end), uorder = six(function(i) return i end), uwave = six(function() return 0 end),
-    method = METHODS[1], priority = PRIOS[1], boss_priority = PRIOS[1], mode_preset = {},
+    method = METHODS[1], upgrade_one = false, priority = PRIOS[1], boss_priority = PRIOS[1], mode_preset = {},
     distance = 50, ground = 60, hill = 80, margin = 0.3, pack = true,
     kind = {}, mid = {}, slotpos = {}, -- per stage key
     learned = {}, use_learned = true, -- per map: learned[map][slot] = { {x, y, z}, ... }
@@ -227,10 +227,6 @@ if Tabs then
     t2:AddLabel("Wave a unit starts being placed or upgraded. 0 = from the start.", true)
     perUnit(t2, "wave", "Place on Wave", 0, 60)
     perUnit(t2, "uwave", "Upgrade on Wave", 0, 60)
-    local t3 = per:AddTab("Order")
-    t3:AddLabel("Who goes first when money is short (lower number first, equal = hotbar order).", true)
-    perUnit(t3, "order", "Place Order", 1, 6)
-    perUnit(t3, "uorder", "Upgrade Order", 1, 6)
 
     -- Everything else, grouped by purpose.
     local adv = Tabs.AutoPlay:AddRightTabbox()
@@ -330,6 +326,7 @@ if Tabs then
     local function makeList(title, icon, def)
         local box = Tabs.AutoPlay:AddRightGroupbox(title, icon)
         box:AddLabel(def.hint, true)
+        if def.extra then def.extra(box) end
         local frame = new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) })
         new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, frame)
         local L, rows, segBtn = {}, {}, {}
@@ -397,6 +394,10 @@ if Tabs then
     })
     makeList("Upgrade Order", "arrow-up-narrow-wide", {
         field = "uorder", hint = "Script = the Upgrade Method (Behavior tab) decides. Custom = your order. Skip never upgrades the unit.",
+        extra = function(box)
+            box:AddToggle("AP_UpgradeOne", { Text = "One at a time", Default = cfg.upgrade_one, Callback = set("upgrade_one"),
+                Tooltip = "Custom order only. On: the first unit in the list is upgraded first and the hub waits for the money, never moving on. Off: buys the first affordable unit in your order, so cheaper units further down still get upgraded while it saves up." })
+        end,
         isCustom = function() return cfg.method == METHODS[4] end,
         setCustom = function(v)
             local m = v and METHODS[4] or (cfg.method_script ~= METHODS[4] and cfg.method_script or METHODS[1])
@@ -1241,6 +1242,10 @@ local function pickUpgrade(list, money, rate)
     local first = list[1]
     if not first or money >= first.cost then return first end
     if first.prio and (first.cost - money) / rate <= 20 then return first end -- save up for the fusion path instead of buying cheaper units first
+    if cfg.method == METHODS[4] then -- Custom order: One at a time waits for the first unit, otherwise the first affordable in the list's order
+        if not cfg.upgrade_one then for _, e in list do if money >= e.cost then return e end end end
+        return first
+    end
     if cfg.method == METHODS[1] then -- anything affordable, in the list's order (farms first, then the cheapest)
         for _, e in list do if money >= e.cost then return e end end
         return first
