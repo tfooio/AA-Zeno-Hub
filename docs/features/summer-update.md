@@ -9,6 +9,26 @@
 - **Seamless replay**: `set_game_finished_vote "replay"` does not teleport. Same client, same `JobId`, the hub stays loaded (a marker in getgenv survived), `runs` +1, `_DATA.GameFinished` back to false, `GameStarted` false, wave 0, `VoteStart.VotingFinished` false, ~35 s later the story match auto-starts again. `game_finished` fires again next match; Auto Play resumed on its own and placed units in the new round.
 - Namek Act 1 starts with money 100 now (docs said 600); income reached 600 by wave 2. Cause UNKNOWN (wave speed-up or a new modifier).
 
+## Sweep of old features (2026-11-01, live unless marked)
+| Feature | Result |
+|---|---|
+| Match flow: Replay | OK. Story and Challenge both replay in place; chain guard logs `match restarted in place` |
+| Match flow: Next | Logic unchanged (read from the new end screen: same checks as `can_next`; Next and Replay now show only for the story-owner, so a party member's chain would be refused). The `next_story` call itself NOT run (needs a win) |
+| Match flow: Raid replay | Not run (needs a raid try). `REPLAY_GAMEMODES` is now only `story` and `infinite`; raids still depend on `level_can_replay`. `level_can_replay(ld, false)` returns false for a Story loss now (was true), the hub still replays because `REPLAY_GAMEMODES.story` is true |
+| Match flow: Back to Lobby | OK: `teleport_back_to_lobby` still teleports, no Private/Public chooser blocks the remote |
+| Joiner: Story | OK (pad join, lock level, start) |
+| Joiner: Challenge | OK: `request_join_lobby` then `request_start_game` works (Timer is 40 s now, Owner stays nil), match place is `14229762361` (not the story place), vote-start and replay worked |
+| Joiner: Infinity Mansion | `request_start_infinite_tower(floor, diff)` still starts a solo run (floor 1: the season reset). New remotes `open_infinite_tower_portal` (portal others can join) and matchmaking via `request_matchmaking(make_room_id)`. In a Mansion the finish chain is empty (by design: it excluded infinite_tower), so nothing continues; the game's own button calls `request_start_infinite_tower_from_game` (Next Room / Retry) or `set_game_finished_vote "replay"` when `InfiniteTowerServiceCore.get_group_replay_room(ld, victory)` is truthy. Not built |
+| Joiner: Raid, Legend, Portal, Dungeon | Pads and values unchanged (Raid 5, Challenge 4, Portals 10, Dungeon 1, Story 10). Not run |
+| Event pad | `_EVENT_CHALLENGES.Lobbies` pad `_lobbytemplate_event3` now has `Level=summer2_event`, `Reward=eventchallenge`, `Weather=meteor_shower`: the Summer Hunt may use this pad. Pads now carry a `Weather` value. Level ids `summer2_event`, `summer2_portal_final` exist in `Levels` |
+| Auto Play | Placement and upgrades worked in Story, Challenge and Mansion rounds, and again after a seamless replay. Flying / Soaring (hill-only targets) not tested: no air enemies met |
+| Abilities / Erwin chain | OK after a seamless replay: the Leafa buff chain restarted and held 30 s buff lengths |
+| Run log | OK. Mansion rows have `level = nil` (LevelData has `_infinite_tower_floor`, `floor_num`, no `id`): UNFIXED |
+| Lobby tab | Read-only remotes answer (`get_hatch_setup_data`, `request_current_dailymissions`, challenges). All remotes the hub calls exist. Quiet-mode events exist with one handler each. NOT run: summons, claims, shop (whether the new reward popups still hide) |
+| Hotbar data | `collection.equipped_units` keys are strings "1" to "6"; the hub already handles both |
+| Dungeon, Relics, Party | Remotes exist, nothing run. `Party`: pads unchanged, so follow/host should still work; the new `party_*` remotes are not used |
+| Hub load | An Obsidian load failure (`CreateWindow` nil) at 21:00 was the executor's internet, not the update |
+
 ## Code changes made 2026-11-01 for seamless replay
 - `src/match.lua`: finish chain waits 15 x 1 s and stops when `GameFinished` drops (verified: logs `finish: match restarted in place`; before it fell through to the next action, e.g. Lobby, after 15 s). Vote-start loop no longer exits once voting ends (re-arms after a replay; untested on a mode that needs a vote). Wave-skip setting is turned back on when the wave counter resets after the stop wave turned it off (untested).
 - `src/macro.lua`: `Macro.start()` again when `GameFinished` drops (untested: no macro was set on this account).

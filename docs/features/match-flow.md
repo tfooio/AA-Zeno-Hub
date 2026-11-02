@@ -35,6 +35,9 @@ Unattended matches: auto vote start, auto wave skip, replay / next / lobby after
 ## Files touched
 `src/match.lua`, `src/game.lua` (`Game.remote` waits for the endpoint), `loader.lua`.
 
+## Seamless replay (2026-11-01)
+Replay no longer teleports (Story, Challenge verified). The finish chain waits 15 s in 1 s steps and stops when `_DATA.GameFinished` drops; vote-start keeps polling; wave skip re-enables itself; the macro restarts. Details and Mansion gap: [summer-update.md](summer-update.md).
+
 ## Loading failsafe (2026-10-26)
 - `src/match.lua` (lobby and match): if `PlayerGui.Loading` (the game's own "Traveling to..." screen) stays Enabled for `load_timeout` s (default 60, slider 30 to 300, toggle `load_failsafe` on, Misc > Secure), the hub saves its config and calls `TeleportService:Teleport(8304191830)`; retries after another full timeout. TeleportService, not the `teleport_back_to_lobby` remote, because that remote may not answer while the server is stuck.
 - `loader.lua`: separate fixed 60 s guard for Roblox itself never finishing `game.Loaded` (then no module runs, so no config either).
