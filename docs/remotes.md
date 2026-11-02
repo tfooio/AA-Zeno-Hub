@@ -14,6 +14,7 @@ All client→server calls are RemoteFunctions in `ReplicatedStorage.endpoints.cl
 | `request_leave_lobby` | `padName` | `true`; pad reset to Owner=nil, Timer=-1 |
 | `request_start_infinite_tower` | `floor, difficulty` | TESTED: teleports into Infinity Mansion (no pad) |
 | `get_normal_challenge` / `get_daily_challenge` | none | TESTED: current challenge, level, rewards |
+| `use_portal` | `itemUuid, {friends_only = true}` | TESTED 2026-11-02: opens a portal pad for us (`_PORTALS.Lobbies`), then `request_start_game(pad)` teleports. Returns nil |
 | `request_matchmaking` | `levelId` (or `"__DAILY_CHALLENGE"`) | from code, not tested |
 | `leave_matchmaking` | ? | UNVERIFIED |
 

@@ -28,7 +28,7 @@ Each chat: read `index.md`, `decisions.md`, `features/core.md` and its own featu
 | 10 | Auto Erwin / Wendy / Elfy + Smart Auto Ability | Game: Abilities | done (Erwin chain and Shadowgirl rotation verified; Wendy, Elfy, Snow Reaper not run) |
 | 11 | Auto Play (no macro) | Auto Play | done 2026-10-25 (place order / wave / limit, positions, upgrades; verified story infinite, raid, dungeon room; see features/auto-play.md for what is not built) |
 | 12 | Lobby tab: claimers, shop, summons, inventory | Lobby | built 2026-10-26, tested live (see features/lobby-tab.md); not built: Highlight obtainable Units, Team (Auto Equip Macro's Units) |
-| 13 | Dungeon + Dungeon Run + Assassin Contract + Portal joiners | Joiner | partial: Dungeon Run built, see features/dungeon.md |
+| 13 | Dungeon + Dungeon Run + Assassin Contract + Portal joiners | Joiner | partial: Dungeon Run built, Portal joiner built and run live 2026-11-02 (features/joiners.md); Dungeon (Cursed Womb) and Assassin Contract not built |
 | 14 | Misc, Settings, failsafe, config import/export | Misc, Settings | built 2026-10-26 (features/misc-settings.md); match-only parts, real kick and webhook send not run. External relaunch via RAM+Nexus verified (features/relaunch.md) |
 | 15 | Hosted build for friends | — | done: public repo tfooio/zeno-hub-dist, one-line loadstring (tools/publish_dist.py --push to update) |
 | 17 | Summer 2026 update: re-verify (seamless replay first), then Summer Hunt joiner / card votes, Mansion multiplayer, Celestial Compass | in progress 2026-11-01: remotes diffed, seamless replay verified and match flow/macro patched (features/summer-update.md); Next, raids, abilities, Summer Hunt still to check |

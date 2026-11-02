@@ -120,6 +120,11 @@ function Match.finish_chain(victory)
     end
     if cfg.next and check(can_next) then table.insert(chain, { "set_game_finished_vote", "next_story" }) end
     if cfg.replay and check(can_replay) then table.insert(chain, { "set_game_finished_vote", "replay" }) end
+    -- Portals: the game's end screen asks you to pick the next portal ("Pick Next Portal"); the Joiner's Select Portal list does that.
+    if cfg.replay and Hub.Joiner then
+        local ok, uuid = pcall(Hub.Joiner.next_portal)
+        if ok and uuid then table.insert(chain, { "set_game_finished_vote", "replay", { item_uuid = uuid } }) end
+    end
     if cfg.lobby then table.insert(chain, { "teleport_back_to_lobby" }) end
     return chain
 end

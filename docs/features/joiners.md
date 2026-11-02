@@ -1,7 +1,7 @@
 # Joiners (roadmap #8, #13)
 
 ## Status
-Built 2026-10-23 (`src/joiner.lua`): World, Legend, Raid, Infinity Mansion, Challenge, Daily Challenge, Joiner Cooldown, user-set Priority. Each joiner verified live (joined the right level). Dungeon Run: see [dungeon.md](dungeon.md). Not built: Holiday Hunt, Dungeon (Cursed Womb), Portal, Assassin Contract (roadmap #13), matchmaking options.
+Built 2026-10-23 (`src/joiner.lua`): World, Legend, Raid, Infinity Mansion, Challenge, Daily Challenge, Joiner Cooldown, user-set Priority. Each joiner verified live (joined the right level). Dungeon Run: see [dungeon.md](dungeon.md). Portal built 2026-11-02 (see below). Not built: Holiday Hunt, Dungeon (Cursed Womb), Assassin Contract (roadmap #13), matchmaking options.
 
 ## Built (ours)
 - Options in `Core.config.joiner` (hub.json). Lobby loop: after Joiner Cooldown, every 3 s try enabled joiners in **Priority** order (6 dropdowns "Priority 1..6"; a mode missing from the order is filled into an empty slot / the end at load). A joiner that started a match is not retried for 60 s.
@@ -12,6 +12,14 @@ Built 2026-10-23 (`src/joiner.lua`): World, Legend, Raid, Infinity Mansion, Chal
 - Challenge: `get_normal_challenge()` returns `current_uuid`, `current_challenge`, `current_level_id`, `current_reward._show_rewards[i].params.item_id` (e.g. `StarFruitPink`). Select Reward (multi, empty = any) matches those ids. Each challenge uuid is tried once (shortcut, no retry after a loss). Daily: `get_daily_challenge().current_level._override_random_seed` is used as its id, tried once.
 - Infinity Mansion: no pad. `request_start_infinite_tower(floor, "Normal"|"Hard")` (from the game's start button) with `profile.level_data.infinite_tower.floor_reached` (301 here). Match `_gamemode = "infinite_tower"`, `LevelData.id` is nil.
 - Verified live 2026-10-23: World `namek_level_1` Normal, Raid `morioh_level_1` Hard, Legend `jojo_legend_1` Hard (place 14229762361), Challenge `namek_level_2` double_cost, Daily `__DAILY_CHALLENGE`, Mansion room 301; World + Raid both on with Raid at Priority 1 joined Raid.
+
+## Portal joiner (built 2026-11-02, `modes.portal` in `src/joiner.lua`)
+- Flow, verified live with the Divine Treasure Portal: `use_portal(itemUuid, {friends_only = true})` (the inventory "Open" button's call; no pad argument) -> the server gives a free `_PORTALS.Lobbies` pad to us (`Owner` = us, `PortalReady` true, `Level` e.g. `shibuya_portal_megumi2`, Timer 69) -> `request_start_game(padName)` teleports to place `14229762361` about 1 s later. Whole thing from toggle to Auto Play running: about 5 s.
+- Options: `Core.config.joiner.portal = {enable, portals = {displayName = true}}`; Select Portal is a multi dropdown of every `Items` entry with `item_group == "Portals"` and `usage.type == "open_portal"`. Mode name "Portal" in the Priority list. First inventory copy of a selected portal with tries left is used.
+- Each open costs one try: `_unique_item_data._portal_tries` of `_portal_max_tries` (3 for most portals, 99 for Divine Treasure; an item at its max is skipped). A pad that is already ours and ready is reused, so a refused start never spends a second try.
+- Portal match LevelData: `_is_map_or_portal_level`, `_gamemode = "raid"`, `_portal_map_item_uuid` = the item uuid, `_override_infinite_bound_waves = 30`, Hard. Match flow excludes portals from Next/Replay (needs a pick UI), so the chain goes to Lobby and the joiner opens the next portal.
+- **Pick Next Portal at match end (2026-11-02, verified live):** the game's end screen asks the host to pick a portal; the call is `set_game_finished_vote("replay", {item_uuid = portalUuid})`. `Joiner.next_portal()` (used by `Match.finish_chain` when the Replay toggle is on) returns the first portal from Select Portal that passes the game's own `LevelServiceCore.is_valid_replay_portal_item(session, uuid)`: same `portal_group` as the running portal (Shibuya group = only Divine Treasure here) and tries left. No valid pick = falls to Lobby, where the joiner opens a portal. Forced a loss with `vote_lose_game`: chain logged "portal replay: Divine Treasure Portal", `finish set_game_finished_vote replay`, and the client teleported straight into a new match (about 6 s, no lobby visit). Needs Replay on; only the host (we always are) can pick. In a match the profile is read from the GUI services' session (`GUIService.hover_info_ui.session`), since `Game.profile()` is nil there.
+- Inventory here: Puppet x22, Eclipse x23, Noble x9, Deception x4, Sky x3, Demon Leader's x63, Divine Treasure x1 (tries 1 of 99 before the test).
 
 ## Goal
 Join each mode from the lobby with no input, matching Nousigi's Joiner tab.

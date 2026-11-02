@@ -12,7 +12,7 @@ Unattended matches: auto vote start, auto wave skip, replay / next / lobby after
 - Vote start: while `_DATA.VoteStart.VotingFinished` is false, call `vote_start` every 2 s (server errors on the first votes after load, harmless).
 - Wave skip: on `start_vote_wave_skip`, call `vote_wave_skip`.
 - `game_finished`: `Core.emit("game_finished", result)` (for run log / webhook), then build a chain of enabled + available actions in order Next → Replay → Lobby, save config (`auto.runs` +1), and call each in turn, 15 s apart, until one teleports.
-- Availability copies the end screen's own logic (`0.0247...lua` decompile): Next = story + victory + `ProgressionServiceCore.get_next_story_level(id)`; Replay = story victory, or `GameplaySettings.REPLAY_GAMEMODES[_gamemode]`, or `LevelServiceCore.level_can_replay(LevelData, victory)`. Portals, contracts, dungeons, infinite tower are excluded (they need a pick UI).
+- Availability copies the end screen's own logic (`0.0247...lua` decompile): Next = story + victory + `ProgressionServiceCore.get_next_story_level(id)`; Replay = story victory, or `GameplaySettings.REPLAY_GAMEMODES[_gamemode]`, or `LevelServiceCore.level_can_replay(LevelData, victory)`. Portals, contracts, dungeons, infinite tower are excluded (they need a pick UI). Portals have their own step since 2026-11-02: with Replay on, `Joiner.next_portal()` picks the next portal and the chain sends `set_game_finished_vote("replay", {item_uuid})` (see joiners.md).
 - Anti-AFK: `LocalPlayer.Idled` → `VirtualUser:ClickButton2`. Runs in lobby and match.
 
 ## Verified facts
