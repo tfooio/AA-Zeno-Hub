@@ -52,7 +52,10 @@ local Attacks, Buffs = Game.data("Attacks"), Game.data("Buffs")
 local SLOW_B = { slow = true, freeze = true, stun = true, haki_stun = true, rukia_bankai_freeze = true }
 local BLEED_B = { bleed = true, power_bleed = true }
 local FIRE_B = { amaterasu_fire = true, amaterasu_fire_2 = true, black_fire = true, marco_fire = true, fire = true }
-local FIRE_UNITS = { sasuke_3_evolved = true, sasuke_3 = true } -- user: Shinobi (Eternal)'s damage over time is fire
+local FIRE_UNITS = { sasuke_3_evolved = true, sasuke_3 = true } -- user: Shinobi (Eternal)'s damage over time is fire (its data tag is lightning_damage)
+-- No client data says who bleeds (checked 2026-11-01 on Berserker (Rage) and Menace (Terror): their entries only carry an element tag, their setup
+-- scripts are cosmetic, placed units show no bleed stat). This is the user's list; add the unit ids that apply bleed.
+local BLEED_UNITS = { guts_berserker = true, guts = true, stain_evolved = true, stain = true }
 local SLOW_FIRST = { "rukia_bankai_evolved", "rukia_bankai", "rukia" } -- user: Rukia is the first choice for slow
 local BULBY, CEO, CARROT, VEGO = "bulma", "speedwagon", "goku_ssj3_evolved", "vegeta_majin_evolved"
 
@@ -89,7 +92,9 @@ function Summer.role(id)
         end
         name = name:match("^(.+)_[^_]+$")
     end
-    if FIRE_UNITS[id] then r.fire = true end
+    -- Elements are in the unit data: _secondary_damage_types = { fire_damage = true, ... } (fire 86 units, ice 79, dark 85, lightning 83 ...).
+    if FIRE_UNITS[id] or (d._secondary_damage_types and d._secondary_damage_types.fire_damage) then r.fire = true end
+    if BLEED_UNITS[id] then r.bleed = true end
     if table.find(SLOW_FIRST, id) then r.slow = true end
     return r
 end
