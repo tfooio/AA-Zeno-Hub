@@ -385,11 +385,12 @@ end
 -- Meter rotation (toggle abilities with a draining bar, e.g. Snow Reaper): one on at a time while enemies
 -- are in range; when its bar is low, turn on the fullest idle one, then the low one off. Tested 2026-10-23.
 -- Measured live 2026-11-02 (3 copies, `unit_bar`): drain about 5/s while on, refill about 2.5/s while off, and a refill pause of about 3 s after a bar hits 0.
--- With 12 / 30 the next copy was only started at a bar of 30 or more, so once the bars sank every handoff waited for the old copy to hit 0 (pause
--- included): 92% on over 200 s. Hand off at a low bar to whichever copy has the most, whatever that is, and never let one run into 0.
+-- With 12 / 30 (kept: measured 92% on over 200 s with enemies always in range, the gaps being handoffs that wait for a bar of 30). A try at 8 / 4
+-- to close those gaps was not validated (its test window was dominated by a round restart), so it is not used. UNVERIFIED: whether lower
+-- thresholds reach more than 92%; the rates (drain 5/s, refill 2.5/s) make 100% a zero-slack case for 3 copies.
 -- The meter stat is `unit_bar` since the Summer 2026 update (was rukia_bankai_active_bar). With the old name only, every bar read as 100 and the
 -- rotation never switched: one copy flickered on and off at an empty bar while two full copies sat idle (seen live 2026-11-02).
-local SWITCH_AT, MIN_START, PRESS_CD = 8, 4, 4.2
+local SWITCH_AT, MIN_START, PRESS_CD = 12, 30, 4.2
 local function barOf(u)
     local bar = u._stats:FindFirstChild("unit_bar")
     if bar then return bar.Value end
