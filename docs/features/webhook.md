@@ -33,3 +33,7 @@ Discord embed per match (result, rewards, drops), URL per account, test button.
 - Chest embeds: `<id> x<n>` and `<id> +<n>` lines are translated; the `unit <id>` line becomes the unit's name. The log files keep ids.
 - Checked by building every kind of embed from the user's real records and reading the text back; nothing was sent to Discord.
 
+## Totals: remnants and Summer Pearls (2026-11-02)
+- "(Total: N)" is shown next to Star Remnants (drops list) and **Summer Pearls** (Rewards list, e.g. `Summer Pearls: 2135 (Total: 3,696)`). Totals live in `Data	otals_<user>.json`: the real balance is read from the profile (lobby every 15 s; in a match once, a few seconds after load) and each match's gain is added when `run_finished` fires. Unknown total = no suffix.
+- Where each balance is stored: remnants in `profile_data.inventory.normal_items`, **pearls in `profile_data.resources.SummerPearls`** (key `SummerPearls` is also what `resource_reward` / run log `resources` use). In a match the lobby profile is absent but `UnitServiceClient.session.profile_data` has the same data (verified live).
+- To track another currency: add its id to `TRACK` in `src/webhook.lua` (and to `RESOURCE` if it is a `resources` entry).

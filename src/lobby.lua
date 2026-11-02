@@ -240,10 +240,10 @@ local function rewardText(items, uuids)
 end
 
 -- Opens every owned copy of one star; the popup lists what the star gave (show_unit_and_item_rewards payload).
-local function openStar(id)
+local function openStar(id, force) -- force: open without the Auto Open Star toggle (Summer tab's Auto Summon)
     local last
     local c = s2c.show_unit_and_item_rewards.OnClientEvent:Connect(function(items, uuids) last = { items, uuids } end)
-    while alive() and cfg.stars.enable and count(id) > 0 do
+    while alive() and (force or cfg.stars.enable) and count(id) > 0 do
         local n = count(id)
         last = nil
         Core.log("lobby open star", id, n)
@@ -262,6 +262,8 @@ local function stars()
         if on and count(id) > 0 then quietly(openStar, id) end
     end
 end
+-- src/summer.lua: open every owned copy of one star, animations muted, whatever Auto Open Star is set to.
+function Lobby.openStar(id) if count(id) > 0 then quietly(openStar, id, true) end end
 
 -- Summoning -----------------------------------------------------------------------------------------------
 -- unit_added fires once per unit the server hands out (verified: one per pull).
@@ -593,6 +595,11 @@ local function buildUI()
     inv:AddToggle("LobbyStars", { Text = "Auto Open Star (Capsule)", Tooltip = "Opens every owned star of the selected types.", Default = cfg.stars.enable, Callback = set(cfg.stars, "enable") })
     local starValues, starMap = labels(starIds, itemName)
     inv:AddDropdown("LobbyStarItems", { Text = "Select Star", Values = starValues, Multi = true, Default = selected(cfg.stars.items), Callback = picker(cfg.stars, "items", starMap) })
+    inv:AddButton({ Text = "Select All Stars", Tooltip = "Ticks every star type in the list above.", Func = function()
+        local all = {}
+        for _, name in starValues do all[name] = true end
+        Hub.UI.Library.Options.LobbyStarItems:SetValue(all)
+    end })
 
     -- Auto Summon Banner
     local sb = T:AddRightGroupbox("Auto Summon Banner", "sparkles")
