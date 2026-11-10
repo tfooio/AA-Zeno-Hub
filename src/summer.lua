@@ -911,6 +911,9 @@ function Summer.pilot(defaults, methods)
     o.method = methods[2] -- most damage per yen (farms and the fusion pair still come first, see upgradeList)
     -- Placement order (user: everything placed as soon as possible, only the farms first): farms, then the two carries, the buffer, the support unit last.
     o.order = { 1, 6, 2, 3, 4, 5 }
+    -- Auto Play only reads `order` when place_custom is set (it was not, so every Hunt placed in hotbar order: log 2026-11-09, slots 1, 2, 2, 2, 2, 3, 3, 6 ...).
+    -- The order is made for the planner's team (support unit in slot 2); a saved team keeps the hotbar order, farms first.
+    o.place_custom = not cfg.manual
     o.kind, o.mid, o.slotpos, o.mode_preset = {}, {}, {}, {}
     -- Follow Teammates (user, 2026-11-03, for Use Matchmaking runs with strangers; not for parties): the farms are placed at once, the other units wait until
     -- cfg.follow.units damage units of the others stand or wave cfg.follow.wave is reached (Bulby is upgraded meanwhile, no cap on farms), then stand
@@ -938,7 +941,7 @@ function Summer.pilot(defaults, methods)
             local ok, n, med = pcall(Hub.AutoPlay.teammates)
             if ok and n > 0 and med then return med * 100 end
         end
-        return baseDistance
+        return (Summer.laneDistance and Summer.laneDistance()) or baseDistance -- more than one lane: where they meet (below)
     end })
     o.limit = setmetatable({}, { __index = function(_, slot) return (rule(slot)) end })
     o.ulimit = setmetatable({}, { __index = function(_, slot) return select(2, rule(slot)) end })
@@ -959,13 +962,12 @@ end
 -- Sky Portal: 3 lanes of 492 / 644 / 622 studs that all end at the base and are within 20 studs of each other from 93% of the longest lane; at 85% a unit on
 -- lane 2 was 30 studs from lane 1, out of its 21 range; the user called 93% "the perfect spot").
 local PORTAL_REACH = 18 -- studs: every other lane has to be this close to the spot (a unit's range is about 21 before upgrades)
-local function portalLevel()
-    local ok, ld = pcall(function() return Game.loader().LevelData end)
-    return ok and ld and ld._is_map_or_portal_level and ld.portal_group == "summer2" and ld or nil
-end
-local function portalOn()
+-- Every stage with more than one lane (user, 2026-11-10; it was Summer portals only): a Hunt on Sky Island stood at 50% of one lane, 116 studs from the
+-- other two, and the three multi-lane Hunt maps won 7 of 17 rounds against 154 of 192 on single-lane maps (summer_runs.jsonl). Saved maps with more than
+-- one lane: skypiea (lanes meet at 93%), shibuya (86%), assassin_park (64%). The toggle is still Joiner config portal.lanes (Auto Play tab).
+local function lanesOn()
     local j = Core.config.joiner and Core.config.joiner.portal
-    return j ~= nil and j.lanes ~= false and not LOBBY and portalLevel() ~= nil
+    return not LOBBY and not (j and j.lanes == false)
 end
 
 local laneCache -- nil: not read yet, false: one lane (nothing to change), number: percent along the longest lane
@@ -1019,21 +1021,22 @@ local function laneDistance()
         from = math.clamp(from, 0.5, 0.95)
     end
     laneCache = #lanes > 1 and from * 100 or false
-    Core.log(("summer portals: %d lane(s)%s"):format(#lanes, #lanes > 1 and (", units stand at %.0f%% of the longest lane"):format(from * 100) or ", Distance Percentage unchanged"))
+    if #lanes > 1 then Core.log(("lanes: %d, units stand at %.0f%% of the longest lane"):format(#lanes, from * 100)) end
     return laneCache or nil
 end
+function Summer.laneDistance() return lanesOn() and laneDistance() or nil end
 
--- A copy of the saved Auto Play settings with the lane based distance (the same trick as the Hunt's pilot: distance is read through __index).
-function Summer.portalPilot(saved)
-    if not portalOn() then return nil end
-    local o = copy(saved)
-    local base = o.distance
-    o.distance = nil
-    setmetatable(o, { __index = function(_, k)
-        if k ~= "distance" then return nil end
-        return laneDistance() or base
-    end })
-    return o
+-- The saved Auto Play settings behind a proxy that answers Distance Percentage from the lanes. Not a copy: what the Auto Play tab changes in the match
+-- is read at once and saved (a copy lost it at the next match).
+function Summer.lanePilot(saved)
+    if not lanesOn() then return nil end
+    return setmetatable({}, {
+        __index = function(_, k)
+            if k == "distance" then return laneDistance() or saved.distance end
+            return saved[k]
+        end,
+        __newindex = function(_, k, v) saved[k] = v end,
+    })
 end
 
 -- UI --------------------------------------------------------------------------------------------------------

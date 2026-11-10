@@ -23,7 +23,8 @@ local defaults = {
 }
 for k, v in defaults do if cfg[k] == nil then cfg[k] = v end end
 -- Portal tiers (user, 2026-11-04): tiered portals (Sky Portal: portal_depth 3 to 8) are opened lowest or highest tier first, within Lowest / Highest Tier;
--- lanes: Summer portals place where the lanes have met (src/summer.lua). Portals without a tier ignore the tier options.
+-- lanes: on a map with more than one lane Auto Play places where the lanes have met (src/summer.lua; every stage since 2026-11-10, toggle in the Auto Play tab).
+-- Portals without a tier ignore the tier options.
 cfg.portal.order = cfg.portal.order or "Lowest Tier First"
 cfg.portal.min = cfg.portal.min or 1
 cfg.portal.max = cfg.portal.max or 5
@@ -504,7 +505,6 @@ if Tabs then
     portal:AddSlider("JoinPortalMin", { Text = "Lowest Tier", Tooltip = "Tiered portals below this tier are skipped.", Default = cfg.portal.min, Min = 1, Max = 12, Rounding = 0, Callback = set(cfg.portal, "min") })
     portal:AddSlider("JoinPortalMax", { Text = "Highest Tier", Tooltip = "Tiered portals above this tier are skipped. Tier 3 / 4 / 5 / 6 / 8 Sky Portals have a difficulty scale of about 6 / 12 / 18 / 48 / 116.", Default = cfg.portal.max, Min = 1, Max = 12, Rounding = 0, Callback = set(cfg.portal, "max") })
     portal:AddSlider("JoinPortalHighFrom", { Text = "High Tier Team From", Tooltip = "Tiered portals at or above this tier load Portal Team (High Tier) from the Team Equipper box (the Vegito team, say). Below it the normal Portal Team, or your hotbar, is used.", Default = cfg.portal.highFrom, Min = 1, Max = 12, Rounding = 0, Callback = set(cfg.portal, "highFrom") })
-    portal:AddToggle("JoinPortalLanes", { Text = "Summer Portals: Place Where Lanes Meet", Tooltip = "In a Sky Portal or Explosion Mage's Portal with more than one enemy lane, Auto Play's Distance Percentage is taken from the map (where every lane is within 18 studs of the others) instead of your saved one. Everything else stays on your Auto Play settings, so Enable Auto Play has to be on.", Default = cfg.portal.lanes, Callback = set(cfg.portal, "lanes") })
 
     local daily = T:AddRightGroupbox("Daily Challenge Joiner", "calendar")
     daily:AddToggle("JoinDaily", { Text = "Auto Join Daily Challenge", Tooltip = "Solo, from the daily pad.", Default = cfg.daily.enable, Callback = set(cfg.daily, "enable") })
