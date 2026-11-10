@@ -363,8 +363,17 @@ local function hunt()
         return
     end
     Core.save_config()
-    Core.log("summer: joining the Hunt,", weatherName(w), cfg.matchmaking and "(matchmaking)" or "")
-    if cfg.matchmaking and Hub.Joiner then
+    -- Matchmaking that finds no match (2026-11-07: 41 queues in 100 min, 10 watchdog rejoins, nothing started): after two queues in a row with no Hunt,
+    -- this Hunt is played from the pad, solo (user, 2026-11-10). cfg.mmFails is saved (a watchdog rejoin reloads the hub) and cleared when a Hunt loads.
+    local mm = cfg.matchmaking and Hub.Joiner ~= nil
+    if mm and (cfg.mmFails or 0) >= 2 then
+        mm, cfg.mmFails = false, 0
+        Core.log("summer: matchmaking found no match twice in a row, this Hunt goes through the pad (solo)")
+    end
+    Core.log("summer: joining the Hunt,", weatherName(w), mm and "(matchmaking)" or "")
+    if mm then
+        cfg.mmFails = (cfg.mmFails or 0) + 1
+        Core.save_config()
         -- MiniTipex's log (2026-11-03): a join 6 s after the lobby loaded died on the popup UI not existing yet ("show_matchmaking_popup" on nil) and the 120 s
         -- wait set below was already running, so that Hunt was lost for two minutes. Wait for the UI, and retry a failed call soon.
         local function uiReady()
@@ -380,6 +389,8 @@ local function hunt()
         if not (ok and entered) then
             Core.log("summer: matchmaking not entered", ok and "" or tostring(entered))
             busyUntil = os.clock() + 10
+        else
+            Core.log("summer: matchmaking queue entered, try", cfg.mmFails)
         end
         return
     end
@@ -859,6 +870,10 @@ end
 
 -- Run logger (Data/summer_runs.jsonl, one JSON line per Hunt round) and the tuner's update. The pearl reward is stored as the game sends it.
 if not LOBBY then
+    -- A Hunt loaded: matchmaking works (LevelData is set a moment after the match loads, hence the delay).
+    task.delay(20, function()
+        if alive() and (cfg.mmFails or 0) > 0 and inHunt() then cfg.mmFails = 0 Core.save_config() end
+    end)
     local HttpService = game:GetService("HttpService")
     local function hotbarRecord()
         local out = {}

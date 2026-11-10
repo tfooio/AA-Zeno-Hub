@@ -351,17 +351,20 @@ local function try(mode)
             equipTeam(mode, (plan.depth or 0) >= cfg.portal.highFrom and cfg.team.portal_high or nil)
             Core.log("joiner", mode, plan.name, plan.depth and plan.depth > 0 and ("tier " .. plan.depth) or "")
             Game.invoke("use_portal", plan.portal, { friends_only = true })
-            for _ = 1, 20 do pad = ownPortalPad() if pad then break end task.wait(0.25) end
+            -- 15 s: a pad that shows up late must not lead to a second use_portal (4 "portal not opened" in the logs, each followed by another call 3 s later)
+            for _ = 1, 60 do pad = ownPortalPad() if pad then break end task.wait(0.25) end
         end
-        if not pad then Core.log("joiner: portal not opened", plan.name) return false end
+        if not pad then
+            Core.log("joiner: portal not opened", plan.name)
+            backoff[mode] = os.clock() + 30
+            return false
+        end
         Core.save_config() -- before the teleport (OnTeleport does not fire)
         if Hub.Party then pcall(Hub.Party.wait_for_party, pad) end
         Game.invoke("request_start_game", pad.Name)
         task.wait(20)
-        if alive() then
-            Core.log("joiner: no teleport after start", mode, pad.Name)
-            pcall(Game.invoke, "request_leave_lobby", pad.Name)
-        end
+        -- The pad stays ours: the next pass starts it again. Leaving it and opening the portal again may cost another portal (UNVERIFIED either way).
+        if alive() then Core.log("joiner: no teleport after start, keeping the portal pad", mode, pad.Name) end
         return true
     end
     local pad = freePad(plan.folder)
@@ -371,6 +374,7 @@ local function try(mode)
     if Game.invoke("request_join_lobby", pad.Name) ~= true then Core.log("joiner: join refused", mode, pad.Name) return false end
     if plan.level and Game.invoke("request_lock_level", pad.Name, plan.level, true, plan.diff) ~= true then
         Core.log("joiner: lock refused", mode, plan.level)
+        backoff[mode] = os.clock() + 60 -- it was join, refused, leave again every 3 s
         Game.invoke("request_leave_lobby", pad.Name)
         if plan.on_fail then plan.on_fail() end
         return false
@@ -403,8 +407,12 @@ if Hub.mode == "lobby" then
                 -- Party farming, Follow Host: this account joins the host's pad instead of making its own.
                 if Hub.Party and Hub.Party.following() then break end
                 if cfg[mode].enable and (backoff[mode] or 0) < os.clock() then
-                    local started = try(mode)
-                    if started then backoff[mode] = os.clock() + 60 break end
+                    -- An error in a remote or a pad value used to end this loop for the whole lobby visit, with nothing in the hub log.
+                    local ok, started = xpcall(try, debug.traceback, mode)
+                    if not ok then
+                        Core.log("ERROR joiner", mode, started)
+                        backoff[mode] = os.clock() + 30
+                    elseif started then backoff[mode] = os.clock() + 60 break end
                 end
             end
             task.wait(3)
