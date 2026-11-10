@@ -364,7 +364,7 @@ local function hunt()
     end
     Core.save_config()
     -- Matchmaking that finds no match (2026-11-07: 41 queues in 100 min, 10 watchdog rejoins, nothing started): after two queues in a row with no Hunt,
-    -- this Hunt is played from the pad, solo (user, 2026-11-10). cfg.mmFails is saved (a watchdog rejoin reloads the hub) and cleared when a Hunt loads.
+    -- this Hunt is played from the pad, solo (user, 2026-11-09). cfg.mmFails is saved (a watchdog rejoin reloads the hub) and cleared when a Hunt loads.
     local mm = cfg.matchmaking and Hub.Joiner ~= nil
     if mm and (cfg.mmFails or 0) >= 2 then
         mm, cfg.mmFails = false, 0
@@ -977,7 +977,7 @@ end
 -- Sky Portal: 3 lanes of 492 / 644 / 622 studs that all end at the base and are within 20 studs of each other from 93% of the longest lane; at 85% a unit on
 -- lane 2 was 30 studs from lane 1, out of its 21 range; the user called 93% "the perfect spot").
 local PORTAL_REACH = 18 -- studs: every other lane has to be this close to the spot (a unit's range is about 21 before upgrades)
--- Every stage with more than one lane (user, 2026-11-10; it was Summer portals only): a Hunt on Sky Island stood at 50% of one lane, 116 studs from the
+-- Every stage with more than one lane (user, 2026-11-09; it was Summer portals only): a Hunt on Sky Island stood at 50% of one lane, 116 studs from the
 -- other two, and the three multi-lane Hunt maps won 7 of 17 rounds against 154 of 192 on single-lane maps (summer_runs.jsonl). Saved maps with more than
 -- one lane: skypiea (lanes meet at 93%), shibuya (86%), assassin_park (64%). The toggle is still Joiner config portal.lanes (Auto Play tab).
 local function lanesOn()

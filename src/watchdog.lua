@@ -90,7 +90,7 @@ local function lobbyCheck()
     end
 end
 
--- End screen (user, 2026-11-10): a match started by a joiner or Auto Summer Hunt never stays on the end screen. GameFinished up for 3 min with the hub
+-- End screen (user, 2026-11-09): a match started by a joiner or Auto Summer Hunt never stays on the end screen. GameFinished up for 3 min with the hub
 -- alive means the finish chain did not get us out (every call tried once, an empty chain after a portal loss with Auto Return Lobby off, a dungeon room
 -- that would not open): the lobby remote first, the rejoin a minute later. A dungeon gets 10 min, its last room may still be opening chests
 -- (they are kept: the lobby opens them too). A seamless replay drops GameFinished and resets this.

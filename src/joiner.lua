@@ -23,7 +23,7 @@ local defaults = {
 }
 for k, v in defaults do if cfg[k] == nil then cfg[k] = v end end
 -- Portal tiers (user, 2026-11-04): tiered portals (Sky Portal: portal_depth 3 to 8) are opened lowest or highest tier first, within Lowest / Highest Tier;
--- lanes: on a map with more than one lane Auto Play places where the lanes have met (src/summer.lua; every stage since 2026-11-10, toggle in the Auto Play tab).
+-- lanes: on a map with more than one lane Auto Play places where the lanes have met (src/summer.lua; every stage since 2026-11-09, toggle in the Auto Play tab).
 -- Portals without a tier ignore the tier options.
 cfg.portal.order = cfg.portal.order or "Lowest Tier First"
 cfg.portal.min = cfg.portal.min or 1

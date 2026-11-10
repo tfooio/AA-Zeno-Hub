@@ -509,7 +509,7 @@ local function modifier(name)
     local v = m and m:FindFirstChild(name)
     return v and v.Value or 1
 end
--- Real prices can be above the data: portals have modifiers, one doubles every cost unless Idol (Star) is on the team (user, 2026-11-10), and it is
+-- Real prices can be above the data: portals have modifiers, one doubles every cost unless Idol (Star) is on the team (user, 2026-11-09), and it is
 -- not in _DATA.LevelModifiers (3 days of logs: 2,472 upgrades refused in portals at "cost scale 1.00"). So the scale is learned from what the server
 -- takes for a purchase (rounded to 0.25: kill income lands in the same moment), and nudged up when an affordable upgrade is refused.
 local paidScale = 1
