@@ -30,6 +30,9 @@ local Summer = {}
 local Units, Weather = Game.data("Units"), Game.data("Weather")
 local function alive() return env.ZenoHub == Hub end
 local function profile() return Game.loader().load_client_service(script, "LobbyServiceClient").session.profile_data end
+-- profile() errors while the game's session is not built yet (a few seconds after a teleport: 929 "attempt to index nil with 'profile_data'" lines in the logs
+-- 2026-11-06 to 11-09 from sell skins, plan, bingo, merchant), so the lobby jobs below wait for ready() instead.
+local function ready() return Game.profile() ~= nil end
 local function call(name, ...) local ok, res = pcall(Game.invoke, name, ...) if not ok then Core.log("ERROR summer", name, res) end return ok and res end
 local function wait(pred, sec)
     local t = os.clock()
@@ -268,6 +271,7 @@ local function teamFor(w)
         local t = (w and cfg.teams[w]) or cfg.teams.default
         if t and next(t) then return t, "saved team" end
     end
+    if not ready() then return nil end -- the planner reads the profile
     local ok, t, text = pcall(Summer.plan, w, nil, Summer.partyActive())
     if ok then return t, text end
     Core.log("ERROR summer plan", t)
@@ -529,7 +533,7 @@ if LOBBY then
         task.wait(10)
         while alive() do
             for key, fn in { merchant = merchant, bingo = bingo } do
-                if cfg[key].enable then
+                if cfg[key].enable and ready() then
                     local ok, err = pcall(function()
                         if Hub.Lobby and Hub.Lobby.quietly then Hub.Lobby.quietly(fn) else fn() end
                     end)
@@ -595,7 +599,7 @@ end
 if LOBBY then
     task.spawn(function()
         while alive() do
-            if cfg.sellSkins.enable then local ok, err = pcall(Summer.sellSkins) if not ok then Core.log("ERROR summer sell skins", err) end end
+            if cfg.sellSkins.enable and ready() then local ok, err = pcall(Summer.sellSkins) if not ok then Core.log("ERROR summer sell skins", err) end end
             task.wait(4) -- the inventory fills 10 skins every 3.4 s while Auto Summon runs
         end
     end)
