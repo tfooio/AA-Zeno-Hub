@@ -32,7 +32,7 @@ if Tabs then
     skip:AddSlider("AutoSkipStop", { Text = "Stop Skip at Wave", Tooltip = "Turn Auto Skip off from this wave on. 0 = never stop. Only in the stage types below.", Default = cfg.skip_stop, Min = 0, Max = 100, Rounding = 0, Callback = set("skip_stop") })
     skip:AddDropdown("AutoSkipTypes", { Text = "Select Stage Type", Tooltip = "Where Stop Skip at Wave applies; other types keep skipping.", Values = Game.STAGE_TYPES, Multi = true, Default = Core.keys(cfg.skip_types), Callback = set("skip_types") })
     local fin = Tabs.Game:AddRightGroupbox("Game Finished", "flag")
-    fin:AddLabel("Tries the first available of Next, Replay, Lobby.", true)
+    fin:AddLabel("First available of Next, Replay, Lobby. A Dungeon run, Relic Farm, Summer Hunt or banner teleport can override it.", true)
     fin:AddToggle("AutoNext", { Text = "Auto Next", Default = cfg.next, Callback = set("next") })
     fin:AddToggle("AutoReplay", { Text = "Auto Replay", Default = cfg.replay, Callback = set("replay") })
     fin:AddToggle("AutoLobby", { Text = "Auto Return Lobby", Default = cfg.lobby, Callback = set("lobby") })

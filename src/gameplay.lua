@@ -180,22 +180,22 @@ if Tabs then
     local T = Tabs.Game
 
     local sell = T:AddLeftGroupbox("Auto Sell", "badge-dollar-sign")
-    sell:AddToggle("SellUnit", { Text = "Auto Sell Unit", Tooltip = "Sell all your units at the wave below. Unsellable units (Bulby) are skipped.", Default = cfg.sell.enable, Callback = set(cfg.sell, "enable") })
+    sell:AddToggle("SellUnit", { Text = "Auto Sell Unit", Tooltip = "Sells every unit you have placed in this match at the wave below (your collection is not touched). Unsellable units (Bulby) are skipped.", Default = cfg.sell.enable, Callback = set(cfg.sell, "enable") })
     sell:AddSlider("SellUnitWave", { Text = "Sell at Wave", Tooltip = "0 = the stage's last wave; stages with no last wave are skipped.", Default = cfg.sell.wave, Min = 0, Max = 100, Rounding = 0, Callback = set(cfg.sell, "wave") })
     sell:AddDropdown("SellUnitTypes", { Text = "Select Stage Type", Tooltip = "None selected = every stage type.", Values = Game.STAGE_TYPES, Multi = true, Default = Core.keys(cfg.sell.types), Callback = set(cfg.sell, "types") })
     sell:AddDivider()
-    sell:AddToggle("SellFarm", { Text = "Auto Sell Farm", Tooltip = "Sell your farm (money) units at the wave below. Unsellable units are skipped.", Default = cfg.sell_farm.enable, Callback = set(cfg.sell_farm, "enable") })
+    sell:AddToggle("SellFarm", { Text = "Auto Sell Farm", Tooltip = "Sells your placed farm (money) units at the wave below. Your collection is not touched. Unsellable units are skipped.", Default = cfg.sell_farm.enable, Callback = set(cfg.sell_farm, "enable") })
     sell:AddSlider("SellFarmWave", { Text = "Sell at Wave", Tooltip = "0 = the stage's last wave.", Default = cfg.sell_farm.wave, Min = 0, Max = 100, Rounding = 0, Callback = set(cfg.sell_farm, "wave") })
     sell:AddDropdown("SellFarmTypes", { Text = "Select Stage Type", Tooltip = "None selected = every stage type.", Values = Game.STAGE_TYPES, Multi = true, Default = Core.keys(cfg.sell_farm.types), Callback = set(cfg.sell_farm, "types") })
 
     local leave = T:AddLeftGroupbox("Auto Leave", "log-out")
     leave:AddToggle("AutoLeave", { Text = "Auto Leave", Tooltip = "Return to the lobby at the wave below, after that wave's sales.", Default = cfg.leave.enable, Callback = set(cfg.leave, "enable") })
-    leave:AddSlider("AutoLeaveWave", { Text = "Leave at Wave", Default = cfg.leave.wave, Min = 0, Max = 100, Rounding = 0, Callback = set(cfg.leave, "wave") })
+    leave:AddSlider("AutoLeaveWave", { Text = "Leave at Wave", Tooltip = "0 = never leave.", Default = cfg.leave.wave, Min = 0, Max = 100, Rounding = 0, Callback = set(cfg.leave, "wave") })
 
     local mod = T:AddRightGroupbox("Auto Modifier", "layers")
     mod:AddToggle("ModAuto", { Text = "Auto Select Modifier", Tooltip = "Pick the offered modifier with the best priority (lowest number) that is under its cap.", Default = cfg.modifier.enable, Callback = set(cfg.modifier, "enable") })
     local prio = T:AddRightGroupbox("Modifier Priority", "list-ordered")
-    prio:AddLabel("The first card is picked first. - N + is the most picks per run (0 = no limit). Type a number in the left box and press Enter to move a card there; Shift + arrow moves 5, Ctrl + arrow goes to the top or bottom.", true)
+    prio:AddLabel("Top card is picked first. - N + = most picks per run (0 = no limit). Type a number or use the arrows (Shift = 5, Ctrl = top or bottom).", true)
     local CARD_ICONS = { { "Yen", "coins" }, { "Active Cooldown", "timer-reset" }, { "Cooldown", "timer" }, { "Boss", "skull" }, { "Blessings", "sparkles" }, { "Shield", "shield" },
         { "Explosive", "bomb" }, { "Curses", "ghost" }, { "Health", "heart" }, { "Speed", "gauge" }, { "Regen", "heart-pulse" }, { "Double", "zap" }, { "Attack", "swords" },
         { "Range", "crosshair" }, { "New Path", "route" } }
@@ -224,8 +224,8 @@ if Tabs then
     end)
 
     local perf = T:AddRightGroupbox("Performance (match only)", "gauge")
-    perf:AddToggle("PerfMode", { Text = "Performance Mode", Tooltip = "Omega optimizer: destroys map decor, textures, effects and lights, plain materials, lowest quality, hides enemy models and shows your own units as colored blocks (still clickable). Only ground, hills and paths stay. Cannot be undone mid-match: off applies next match.", Default = cfg.performance_mode, Callback = set(cfg, "performance_mode", omega) })
-    perf:AddToggle("PerfBlackScreen", { Text = "Black Screen", Tooltip = "Turns 3D rendering off. Right-click toggles it while on.", Default = cfg.black_screen, Callback = set(cfg, "black_screen", blackScreen) })
+    perf:AddToggle("PerfMode", { Text = "Performance Mode", Tooltip = "Cuts lag: destroys map decor, textures, effects and lights, plain materials, lowest quality, hides enemy models and shows your own units as colored blocks (still clickable). Only ground, hills and paths stay. Cannot be undone mid-match: off applies next match.", Default = cfg.performance_mode, Callback = set(cfg, "performance_mode", omega) })
+    perf:AddToggle("PerfBlackScreen", { Text = "Black Screen (right-click shows the game)", Tooltip = "Turns 3D rendering off to save power. While it is on, right-click to bring the picture back or hide it again.", Default = cfg.black_screen, Callback = set(cfg, "black_screen", blackScreen) })
 
     local place = T:AddLeftGroupbox("Placement (match only)", "map-pin")
     place:AddToggle("PlaceAnywhere", { Text = "Place Anywhere", Tooltip = "Click-place units on the road and on top of other units. A click inside a copy of the same unit is moved 0.85 studs aside (the server refuses closer). Unit cap and money still apply.", Default = cfg.place_anywhere, Callback = set(cfg, "place_anywhere") })

@@ -256,7 +256,7 @@ do
 end
 ui.drop = box:AddDropdown("MP_Map", { Text = "Map", Tooltip = "Maps this machine has saved (each one the first time Auto Play ran on it). Spots are per map, every mode that uses the map shares them.",
     Values = labels, Default = startId and idLabel[startId] or nil, Callback = function(v) select(byLabel[v]) end })
-box:AddLabel("Pick one of your six units (the numbers are the portraits in the Units box), then click the map: the next copy of that unit goes there. Click a spot again to remove it. Spots belong to the unit, so they follow it into any slot or team. A unit with no spots is placed the usual way. Grey dots are other units' spots on this map.", true)
+box:AddLabel("Pick a unit, then click the map to add its next spot. Click a spot again to remove it. Grey dots are other units' spots.", true)
 
 local slotRow = new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) })
 new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4), VerticalAlignment = Enum.VerticalAlignment.Center }, slotRow)
@@ -304,7 +304,7 @@ box:AddButton({ Text = "Clear This Unit's Spots", Func = function()
     local id = unitOf(sel)
     if map and id and cfg.learned[map.key] then cfg.learned[map.key][id] = nil Core.save_config() refresh() end
 end })
-box:AddButton({ Text = "Clear Whole Map (every unit)", DoubleClick = true, Func = function()
+box:AddButton({ Text = "Clear Whole Map (every unit) (double-click)", Risky = true, DoubleClick = true, Func = function()
     if map then cfg.learned[map.key] = nil Core.save_config() refresh() end
 end })
 box:AddButton({ Text = "Refresh Map List", Tooltip = "Picks up maps saved since the hub started.", Func = function()

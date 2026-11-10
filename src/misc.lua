@@ -97,6 +97,7 @@ local info = Tabs.Settings:AddLeftGroupbox("Information", "info")
 info:AddLabel("Zeno Hub | Anime Adventures", true)
 info:AddLabel(("Version: %s"):format(Hub.version ~= "" and Hub.version or "hosted build"), true)
 info:AddLabel("Auto Execute on Teleport: always on (the hub queues itself before every teleport).", true)
+info:AddLabel(("Log files: workspace/%s"):format(tostring(Core.paths.logs)), true)
 
 -- Settings > UI Control
 local ui = Tabs.Settings:AddLeftGroupbox("UI Control", "mouse-pointer-2")
@@ -112,11 +113,11 @@ local function showButton(v)
 end
 ui:AddToggle("UIButton", { Text = "Display Toggle UI Button", Tooltip = "A draggable on-screen button that shows or hides this window.", Default = cfg.ui_button, Callback = function(v) cfg.ui_button = v Core.save_config() showButton(v) end })
 if cfg.ui_button then showButton(true) end
-ui:AddButton({ Text = "Unload Hub", Tooltip = "Stops every loop and removes this window until the next teleport or run.", DoubleClick = true, Func = function() Hub.unload() end })
+ui:AddButton({ Text = "Unload Hub (double-click)", Risky = true, Tooltip = "Stops every loop and removes this window until the next teleport or run.", DoubleClick = true, Func = function() Hub.unload() end })
 
 -- Settings > Failsafe
 local fs = Tabs.Settings:AddLeftGroupbox("Failsafe", "life-buoy")
-fs:AddToggle("AutoRejoin", { Text = "Auto Rejoin", Tooltip = "If you get kicked or disconnected, teleport back to the lobby. Only works while the script is running in the game; Roblox Account Manager (docs/features/relaunch.md) covers a closed client.", Default = cfg.auto_rejoin, Callback = set("auto_rejoin") })
+fs:AddToggle("AutoRejoin", { Text = "Auto Rejoin", Tooltip = "If you get kicked or disconnected, teleport back to the lobby. Only works while the script is running in the game; it cannot reopen a closed Roblox client.", Default = cfg.auto_rejoin, Callback = set("auto_rejoin") })
 table.insert(Hub.connections, GuiService.ErrorMessageChanged:Connect(function()
     local msg = GuiService:GetErrorMessage()
     if cfg.auto_rejoin and msg ~= "" then
@@ -174,11 +175,11 @@ function Misc.import(text)
     if not ok or type(t) ~= "table" or t.zeno_config ~= 1 or type(t.config) ~= "table" then return notify("That is not a Zeno Hub config.") end
     task.defer(swap, t.config)
 end
-cfgBox:AddButton({ Text = "Import Config", Tooltip = "Replaces your settings with the pasted config (a backup is kept in hub.backup.json) and reloads the hub. Your webhook URL stays.", DoubleClick = true, Func = function()
+cfgBox:AddButton({ Text = "Import Config (double-click)", Risky = true, Tooltip = "Replaces your settings with the pasted config (a backup is kept in hub.backup.json) and reloads the hub. Your webhook URL stays.", DoubleClick = true, Func = function()
     Misc.import(Library.Options.ImportConfig.Value)
 end })
 function Misc.reset() task.defer(swap, {}) end
-cfgBox:AddButton({ Text = "Reset Script Config", Tooltip = "Back to defaults (a backup is kept in hub.backup.json) and reload the hub. Your webhook URL stays.", DoubleClick = true, Func = Misc.reset })
+cfgBox:AddButton({ Text = "Reset Script Config (double-click)", Risky = true, Tooltip = "Back to defaults (a backup is kept in hub.backup.json) and reload the hub. Your webhook URL stays.", DoubleClick = true, Func = Misc.reset })
 
 -- Settings > Themes (Obsidian ThemeManager: presets, color editor, save / set as default)
 local TM = UI and UI.ThemeManager

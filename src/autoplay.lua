@@ -340,7 +340,7 @@ if Tabs then
         if x then assign({ tonumber(x), tonumber(y), tonumber(z) }) else lib:Notify("Use X, Y, Z") end
     end })
     a2:AddButton({ Text = "Clear This Position", Func = function() assign(nil) end })
-    a2:AddButton({ Text = "Clear All Positions (this stage)", DoubleClick = true, Func = function()
+    a2:AddButton({ Text = "Clear All Positions (this stage) (double-click)", Risky = true, DoubleClick = true, Func = function()
         local key = stageKey()
         cfg.mid[key], cfg.slotpos[key] = nil, nil
         Core.save_config()

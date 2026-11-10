@@ -222,7 +222,7 @@ if Tabs then
         refresh()
         options.file:SetValue(n)
     end })
-    manage:AddButton({ Text = "Delete Selected Macro", DoubleClick = true, Func = function()
+    manage:AddButton({ Text = "Delete Selected Macro (double-click)", Risky = true, DoubleClick = true, Func = function()
         local n = options.file.Value
         if not n then lib:Notify("Select a macro first") return end
         delfile(("%s/%s.json"):format(Core.paths.macro, n))
@@ -357,7 +357,7 @@ if Tabs then
     end
     box:AddUIPassthrough("MacroStageList", { Instance = list, Height = 190 })
     paintList()
-    box:AddButton({ Text = "Clear Macros Of This Mode", DoubleClick = true, Func = function()
+    box:AddButton({ Text = "Clear Macros Of This Mode (double-click)", Risky = true, DoubleClick = true, Func = function()
         for map in cfg.stage[pick.mode] do cfg.stage[pick.mode][map] = nil end
         Core.save_config()
         syncPick()
