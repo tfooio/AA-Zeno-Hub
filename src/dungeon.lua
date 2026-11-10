@@ -543,10 +543,9 @@ if Tabs then
     run:AddToggle("DungeonChestEnd", { Text = "Open All Chests at the End", Tooltip = "After beating the last room (your luck is highest then) every stored chest is opened before leaving. Chest rooms on the way only keep them. Off = chests are never opened.", Default = cfg.chest_end ~= false, Callback = set1("chest_end") })
     lastPick = run:AddLabel("Last pick: -", true)
 
-    local labels, byLabel = {}, {}
-    for _, ty in ROOM_DEFAULT do table.insert(labels, ROOM_LABEL[ty]) byLabel[ROOM_LABEL[ty]] = ty end
+    -- Room Priority: the six room types as a rank list (it was six dropdowns). cfg.rooms is unchanged: type ids best first; a type left out of it ranks last.
     local rooms = T:AddRightGroupbox("Room Priority", "list-ordered")
-    local roomDD, roomNote = {}, nil
+    local roomNote, roomList = nil, nil
     local function roomNoteOf(name) for _, x in ROOM_PRESETS do if x.name == name then return x.note end end return "" end
     rooms:AddDropdown("DungeonRoomPreset", { Text = "Room Preset", Values = ROOM_PRESET_NAMES, Default = cfg.room_preset, Callback = function(v)
         cfg.room_preset = v
@@ -556,15 +555,21 @@ if Tabs then
     rooms:AddButton("Apply Room Preset", function()
         local p = Dungeon.apply_room_preset(cfg.room_preset)
         if not p then return end
-        for i = 1, #roomDD do roomDD[i]:SetValue(p.order[i] and ROOM_LABEL[p.order[i]] or nil) end
+        if roomList then roomList.refresh() end
         Hub.UI.Library:Notify(("Room preset applied: %s"):format(p.name))
     end)
-    rooms:AddLabel("The room with the best flag by this order is entered; ties go to the room with more good flags. You can still change each slot.", true)
-    for i = 1, #ROOM_DEFAULT do
-        roomDD[i] = rooms:AddDropdown("DungeonRoom" .. i, { Text = "Priority " .. i, Values = labels, Default = ROOM_LABEL[cfg.rooms[i] or ""], AllowNull = true, Callback = function(v)
-            cfg.rooms[i] = v and byLabel[v] or false
-            Core.save_config()
-        end })
+    rooms:AddLabel("The room with the best flag by this order is entered; ties go to the room with more good flags. Type a number in the left box or use the arrows to reorder.", true)
+    if Hub.UIKit then
+        local ICON = { ["3"] = "gem", ["4"] = "package", ["7"] = "landmark", ["1"] = "shopping-cart", ["2"] = "coins", ["0"] = "skull" }
+        local items = {}
+        for _, ty in ROOM_DEFAULT do items[#items + 1] = { key = ty, text = ROOM_LABEL[ty], icon = ICON[ty] } end
+        roomList = Hub.UIKit.rankList(Hub.UI.Library, rooms, "DungeonRoomList", {
+            items = items,
+            get = function() return cfg.rooms end, -- false holes and unknown ids are skipped by the list, a type missing from it is appended last
+            set = function(keys) cfg.rooms = table.clone(keys) Core.save_config() end,
+        })
+    else
+        rooms:AddLabel("The room order list needs the UI kit, which did not load (see the log).", true)
     end
 
     -- Item names for the dropdowns; the module's data may not be loaded yet right after a teleport.
