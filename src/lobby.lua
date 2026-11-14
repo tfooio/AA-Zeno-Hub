@@ -500,7 +500,12 @@ local function every(name, sec, enabled, fn, noProfile)
                 j.running, j.passed = false, true
                 if not ok then Core.log("ERROR lobby", name, err) end
             end
-            task.wait(sec)
+            local on = enabled() -- sleep sec, but run the moment the toggle is switched on
+            for _ = 1, sec * 4 do
+                if enabled() and not on then break end
+                on = enabled()
+                task.wait(0.25)
+            end
         end
     end)
 end
