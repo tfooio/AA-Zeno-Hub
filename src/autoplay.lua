@@ -1180,8 +1180,7 @@ end
 
 local function holds()
     local d = Hub.Gameplay and Hub.Gameplay.done
-    if d and (d.sell or d.leave) then return "units sold or leaving (Game tab)" end
-    return nil
+    if d and (d.sell or d.leave) then return "units sold or leaving (Game tab)" end    return nil
 end
 
 -- Next slot to place: wave reached, below its limit and cap, not blocked.
@@ -1354,6 +1353,7 @@ local function macroOwns()
     local mode, map = Hub.Macro.stageOf(level)
     return mode and m.stage and m.stage[mode] and m.stage[mode][map] ~= nil
 end
+function AutoPlay.macroOwns() return macroOwns() end -- read by Phoenix: it sells only when Auto Play will place him again
 
 ------------------------------------------------------------------ logging, snapshot, plan preview
 local dayLog = Core.paths.logs

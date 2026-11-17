@@ -131,6 +131,9 @@ if not ok then Hub.Core.log("ERROR abilities:", err) end
 ok, err = xpcall(function() Hub.AutoPlay = Hub.require("autoplay") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR autoplay:", err) end
 
+ok, err = xpcall(function() Hub.Phoenix = Hub.require("phoenix") end, debug.traceback)
+if not ok then Hub.Core.log("ERROR phoenix:", err) end
+
 -- After AutoPlay: it adds a groupbox to the Auto Play tab and writes AutoPlay's learned-spot store.
 ok, err = xpcall(function() Hub.MapPicker = Hub.require("mappicker") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR mappicker:", err) end
