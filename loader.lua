@@ -96,6 +96,11 @@ if not ok then Hub.Core.log("ERROR ui:", err, "| running without a window (safe 
 ok, err = pcall(function() Hub.UIKit = Hub.require("uikit") end)
 if not ok then Hub.Core.log("ERROR uikit:", err) end
 
+-- Before Abilities, AutoPlay and Phoenix: their unit options live on the unit's page (Hub.Units.box).
+ok, err = xpcall(function() Hub.Units = Hub.require("units") end, debug.traceback)
+if not ok then Hub.Core.log("ERROR units:", err) end
+if setthreadidentity then pcall(setthreadidentity, 8) end -- the game's unit picture code can leave this thread at a lower identity; every module after it would fail
+
 ok, err = pcall(function() Hub.RunLog = Hub.require("runlog") end)
 if not ok then Hub.Core.log("ERROR runlog:", err) end
 

@@ -18,7 +18,7 @@ local function alive() return env.ZenoHub == Hub end
 
 local Tabs = Hub.UI and Hub.UI.Tabs
 if Tabs then
-    local box = Tabs.Game:AddRightGroupbox("Phoenix", "flame")
+    local box = (Hub.Units and Hub.Units.box(ID)) or Tabs.Game:AddRightGroupbox("Phoenix", "flame") -- his page in the Units tab (docs/features/units-tab.md)
     box:AddToggle("PhoenixReincarnate", { Text = "Sell Phoenix at Max", Tooltip = "Sells a Phoenix (Mythic Flames) when he is fully upgraded: his Reincarnation gives +50% attack to every Phoenix placed after that sale. Then sells all your other Phoenixes one at a time (lowest upgrade first), so each comes back with the bonus. A sale refunds about 25% of what the unit cost, so the money is gone. Auto Play places them again and upgrades them (Auto Play on, Phoenix on the hotbar, his Upgrade Cap at max). Not while a stage macro plays.", Default = cfg.enable, Callback = function(v) cfg.enable = v Core.save_config() end })
 end
 
