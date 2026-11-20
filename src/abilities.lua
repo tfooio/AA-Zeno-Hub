@@ -469,13 +469,14 @@ local function runMeter(units)
     end
 end
 
--- Nuke at spot (Explosion Mage (Archdemon), megumin_evolved): her active drops an explosion where the player picks a spot. The game's client clamps the
--- pick to her range around her `formation_goal` (Y = the ground there) and calls `use_active_attack(unit, { aoe_point = Vector3 })`
--- (PlacementServiceClient._on_select_spot, AttacksCustomService _pick_aoe_point). Smart sends that call with the spot at her own feet (distance 0, always
--- in range), once per placed copy, as soon as an enemy is in range; re-placing her makes a new model, so it fires once more. UNVERIFIED live: nobody on the
--- team owns her, and her attack data (`megumin:*`) is not on the client (not in Data.Attacks), so the ability's unlock level and the server's checks are unknown.
+-- Nuke at spot (Explosion Mage (Archdemon), megumin_evolved): her active only picks the spot she attacks (user, 2026-11-20: it is used immediately and the
+-- spot stays until it is changed). The game's client clamps the pick to her range around her `formation_goal` (Y = the ground there) and calls
+-- `use_active_attack(unit, { aoe_point = Vector3 })` (PlacementServiceClient._on_select_spot, AttacksCustomService _pick_aoe_point). Smart sends that call
+-- with the spot at her own feet (distance 0, always in range) the moment she is placed and again every time it is off cooldown; no enemy check.
+-- UNVERIFIED live: nobody on the team owns her, and her attack data (`megumin:*`) is not on the client (not in Data.Attacks), so the ability's unlock
+-- level and the server's checks are unknown.
 local NUKE_ID = "megumin_evolved"
-local nuked, nukeAt, nukeFails = {}, {}, {} -- model -> accepted / os.clock() of the last try / refused count
+local nukeAt, nukeOk, nukeFails = {}, {}, {} -- model -> os.clock() of the last try / accepted count / refused count (logging is capped)
 local UnitCore
 local function nukeSpot(u)
     UnitCore = UnitCore or Game.loader().load_core_service(script, "UnitServiceCore")
@@ -487,19 +488,21 @@ local function runNuke()
     for _, u in workspace._UNITS:GetChildren() do
         local st = u:FindFirstChild("_stats")
         local owner = st and st:FindFirstChild("player")
-        if owner and owner.Value == LP and st:FindFirstChild("id") and st.id.Value == NUKE_ID and not nuked[u]
-            and os.clock() - (nukeAt[u] or -99) >= 5 and ready(u) and enemyNear(u) then
+        if owner and owner.Value == LP and st:FindFirstChild("id") and st.id.Value == NUKE_ID
+            and os.clock() - (nukeAt[u] or -99) >= 5 and ready(u) then
             nukeAt[u] = os.clock()
             local ok, spot = pcall(nukeSpot, u)
             local res = spot
             if ok then ok, res = pcall(Game.invoke, "use_active_attack", u, { aoe_point = spot }) end
             if ok and res == true then
-                nuked[u] = true
-                Core.log("ability", NUKE_ID, "nuke at", tostring(spot), "-> true")
-                task.delay(1, function() Core.log("ability", NUKE_ID, "server spot after 1 s:", tostring(u:GetAttribute("_aoe_point"))) end)
+                nukeOk[u] = (nukeOk[u] or 0) + 1
+                if nukeOk[u] <= 3 then
+                    Core.log("ability", NUKE_ID, "spot", tostring(spot), "-> true")
+                    task.delay(1, function() Core.log("ability", NUKE_ID, "server spot after 1 s:", tostring(u:GetAttribute("_aoe_point"))) end)
+                end
             else
                 nukeFails[u] = (nukeFails[u] or 0) + 1
-                if nukeFails[u] <= 3 then Core.log("ability", NUKE_ID, "nuke refused:", tostring(spot), "->", tostring(res)) end
+                if nukeFails[u] <= 3 then Core.log("ability", NUKE_ID, "spot refused:", tostring(spot), "->", tostring(res)) end
             end
         end
     end
