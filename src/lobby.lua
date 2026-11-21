@@ -314,8 +314,8 @@ local function allTargets()
     return t
 end
 
--- Sells summoned units of the chosen rarities: never a target, locked, shiny or with traits (the game's
--- own auto sell has separate switches for those).
+-- Sells summoned units of the chosen rarities: never a target or locked. Traits and shinies are kept unless
+-- the two switches below are on (user, 2026-11-21); shinies are only ever sold at Rare and Epic.
 -- Unit ids the banners can give (the server's pools plus the featured ones); anything else is never sold.
 local function obtainable()
     local d, set = hatch(), {}
@@ -326,15 +326,18 @@ local function obtainable()
     return set
 end
 
--- Only units that are in the collection (so the lock can be read), unlocked, not shiny, without traits.
+-- Only units that are in the collection (so the lock can be read) and unlocked.
 local function sellSummoned(res)
     local targets, can, ids, rows = allTargets(), obtainable(), {}, {}
     local col = svc().session.collection
+    local s = cfg.summon
     for _, u in res do
         local rarity = Units[u.unit_id] and Units[u.unit_id].rarity
         local cu = col:get_unit_by_uuid(u.uuid)
-        if rarity and cfg.summon.sell[rarity] and can[u.unit_id] and not targets[u.unit_id] and cu
-            and not cu._locked and not cu.shiny and not u.shiny and next(cu.traits or {}) == nil then
+        local shinyOk = not (cu and cu.shiny) and not u.shiny or (s.sellShiny and (rarity == "Rare" or rarity == "Epic"))
+        local traitOk = s.sellTraits or (cu and next(cu.traits or {}) == nil)
+        if rarity and s.sell[rarity] and can[u.unit_id] and not targets[u.unit_id] and cu
+            and not cu._locked and shinyOk and traitOk then
             table.insert(ids, u.uuid)
             table.insert(rows, u.unit_id)
         end
@@ -631,7 +634,9 @@ local function buildUI()
     hold(cfg.summon.hideAnim ~= false)
     sb:AddToggle("LobbyUnselect", { Text = "Unselect if Summoned", Tooltip = "Unselects a target from Special and Legacy once it is obtained.", Default = cfg.summon.unselect, Callback = set(cfg.summon, "unselect") })
     sb:AddToggle("LobbyTeleportBanner", { Text = "Teleport Lobby new Banner", Tooltip = "At the end of a match, return to the lobby instead of replaying or starting the next stage when a selected unit is newly featured.", Default = cfg.summon.teleport, Callback = set(cfg.summon, "teleport") })
-    sb:AddDropdown("LobbySellRarity", { Text = "Select Auto Sell Rarity (Summon)", Tooltip = "Sells summoned units of these rarities. Never sells targets, locked units, shinies or units with traits. Mythic and Secret are never sold.", Values = { "Rare", "Epic", "Legendary" }, Multi = true, Default = Core.keys(cfg.summon.sell), Callback = set(cfg.summon, "sell") })
+    sb:AddDropdown("LobbySellRarity", { Text = "Select Auto Sell Rarity (Summon)", Tooltip = "Sells summoned units of these rarities. Never sells targets or locked units. Mythic and Secret are never sold.", Values = { "Rare", "Epic", "Legendary" }, Multi = true, Default = Core.keys(cfg.summon.sell), Callback = set(cfg.summon, "sell") })
+    sb:AddToggle("LobbySellTraits", { Text = "Sell Units With Traits", Tooltip = "Also sells units that have a trait.", Default = cfg.summon.sellTraits == true, Callback = set(cfg.summon, "sellTraits") })
+    sb:AddToggle("LobbySellShiny", { Text = "Sell Shiny Rare and Epic", Tooltip = "Also sells shiny Rare and Epic units.", Default = cfg.summon.sellShiny == true, Callback = set(cfg.summon, "sellShiny") })
     sb:AddSlider("LobbyGemReserve", { Text = "Keep Gems", Tooltip = "Auto summon never spends below this many gems.", Default = cfg.summon.reserve, Min = 0, Max = 100000, Rounding = 0, Callback = set(cfg.summon, "reserve") })
 
     local sp = T:AddRightGroupbox("Auto Summoner - Special", "star")

@@ -9,7 +9,7 @@ local env = getgenv()
 
 local cfg = Core.config.ability or {}
 Core.config.ability = cfg
-for k, v in { normal = false, smart = false, gap = 12 } do if cfg[k] == nil then cfg[k] = v end end
+for k, v in { normal = false, gap = 12 } do if cfg[k] == nil then cfg[k] = v end end -- no default for smart: nil = a new install (see smart_v2 below)
 cfg.rules = nil -- the per-unit rule dropdowns are gone: a selected unit uses the rule built for it
 
 local Abilities = {}
@@ -27,7 +27,7 @@ end
 -- Units tab (docs/features/units-tab.md): Smart is one toggle per unit now, the global toggle is gone. A unit was only cast when both were on, so
 -- once (cfg.smart_v2) a unit stays on only if the old global toggle was on; cfg.smart is then always on.
 if not cfg.smart_v2 then
-    if not cfg.smart then cfg.smart_units = {} end
+    if cfg.smart == false then cfg.smart_units = {} end -- only an old config that had the global toggle off; a new install keeps every unit on
     cfg.smart, cfg.smart_v2 = true, true
     Core.save_config()
 end
