@@ -121,7 +121,7 @@ local function infoOf(name)
         local seen = {}
         for _, e in list do
             local id = e.s.UnitId
-            if e.s.Type == "spawn_unit" and id and not seen[id] and #i.team < 7 then seen[id] = true i.team[#i.team + 1] = id end
+            if e.s.Type == "spawn_unit" and id and not seen[id] and #i.team < 6 then seen[id] = true i.team[#i.team + 1] = id end
         end
     end
     infoCache[name] = i
@@ -389,7 +389,7 @@ local function cardFor(grid, it, order)
     end
     local row = new("Frame", { Size = UDim2.fromOffset(240, 28), Position = UDim2.fromOffset(16, 88), BackgroundTransparency = 1 }, c)
     new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, row)
-    for i = 1, 7 do
+    for i = 1, 6 do
         local id = it.team and it.team[i]
         local slot = unitIcon(row, id, 28, { LayoutOrder = i })
         if not id then slot.BackgroundTransparency = 0.5 end
@@ -463,7 +463,7 @@ addPage("Run", "play", ">", function(page, f)
         sAssigned.Text = own or "None (Select Macro plays)"
         sSteps.Text = info and tostring(info.steps) or "-"
         for _, c in teamRow:GetChildren() do if c:IsA("GuiObject") then c:Destroy() end end
-        for i = 1, 7 do
+        for i = 1, 6 do
             local id = info and info.team[i]
             local s = unitIcon(teamRow, id, 28, { LayoutOrder = i })
             if not id then s.BackgroundTransparency = 0.5 end
