@@ -1,10 +1,10 @@
 # Posts an update log to a Discord channel as an embed (title "Anime Adventures", the changelog as the body, footer "Zeno Hub * date").
 #   powershell -File tools/post_update.ps1 -File tools/changelog/2026-11-23.txt             preview: prints what would be posted, sends nothing
 #   powershell -File tools/post_update.ps1 -File tools/changelog/2026-11-23.txt -Post       sends it
-#   add  -Role <role id>  to ping a role above the embed
+#   the "Update Ping" role (1574295504651690104) is pinged above the embed every time; -NoPing leaves it out (for a test), -Role <id> pings another role
 # The webhook URL lives only in the DISCORD_UPDATES_WEBHOOK environment variable of this PC (setx DISCORD_UPDATES_WEBHOOK "<url>", then a new terminal). Never put it in the repo.
 # The changelog file: plain lines grouped like the Plusmate / Nousigi posts: a header line, then "- Added ..." / "- Fixed ..." lines. Discord allows 4,096 characters in an embed body.
-param([Parameter(Mandatory = $true)][string]$File, [switch]$Post, [string]$Role = "")
+param([Parameter(Mandatory = $true)][string]$File, [switch]$Post, [string]$Role = "1574295504651690104", [switch]$NoPing) # the default role is "Update Ping" in the script server (a role id is not a secret); -NoPing leaves the ping out for a test
 $ErrorActionPreference = "Stop"
 if (-not (Test-Path $File)) { Write-Error "Missing changelog file: $File" }
 $raw = ([System.IO.File]::ReadAllText((Resolve-Path $File), [System.Text.Encoding]::UTF8)).Trim()
@@ -23,6 +23,7 @@ $payload = @{
     username = "Zeno Hub"
     embeds   = @(@{ title = "Anime Adventures"; description = $text; color = 5793266; footer = @{ text = ("Zeno Hub * " + (Get-Date -Format "MM/dd/yyyy")) } })
 }
+if ($NoPing) { $Role = "" }
 if ($Role -match "^\d+$") { $payload.content = "<@&$Role>"; $payload.allowed_mentions = @{ roles = @($Role) } }
 elseif ($Role) { Write-Error "-Role must be the numeric role id." }
 Write-Output ("--- preview ({0} characters) ---" -f $text.Length)
