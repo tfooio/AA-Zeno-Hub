@@ -11,6 +11,7 @@ param([switch]$Upload)
 $ErrorActionPreference = "Stop"
 $scriptId = "f7c8e9e8479f09da274d06d9ecbfc33e"   # the id in the Luarmor loader URL (public)
 $key = $env:LUARMOR_API_KEY
+if (-not $key) { $key = [Environment]::GetEnvironmentVariable("LUARMOR_API_KEY", "User") } # setx only reaches NEW terminals: read the saved value directly
 if (-not $key) { Write-Error "LUARMOR_API_KEY is not set. Run: setx LUARMOR_API_KEY <your key>   then open a new terminal." }
 $file = Join-Path (Split-Path $PSScriptRoot -Parent) "dist\ZenoHub.luarmor.lua"
 if (-not (Test-Path $file)) { Write-Error "Missing $file. Run tools\release.ps1 first." }

@@ -22,6 +22,7 @@ Write-Output $text
 Write-Output ("Zeno Hub * " + (Get-Date -Format "MM/dd/yyyy"))
 if (-not $Post) { Write-Output "--- preview only: nothing sent. Add -Post to send. ---"; return }
 $url = $env:DISCORD_UPDATES_WEBHOOK
+if (-not $url) { $url = [Environment]::GetEnvironmentVariable("DISCORD_UPDATES_WEBHOOK", "User") } # setx only reaches NEW terminals: read the saved value directly
 if (-not $url) { Write-Error "DISCORD_UPDATES_WEBHOOK is not set. Run: setx DISCORD_UPDATES_WEBHOOK ""<webhook url>""   then open a new terminal." }
 $bytes = [System.Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Depth 6 -Compress))
 Invoke-RestMethod -Method Post -Uri $url -ContentType "application/json; charset=utf-8" -Body $bytes | Out-Null
