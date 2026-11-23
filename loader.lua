@@ -28,13 +28,20 @@ while not Players.LocalPlayer do task.wait() end
 local DEV_DIR = "Zeno Hub/Dev/"
 -- shortcut: no hosted build yet, set this when the repo is served somewhere reachable by HttpGet.
 local BASE_URL = nil
+-- Luarmor build (tools/build_bundle.py): BUNDLED becomes the table of every module, BOOT the line that starts the protected loader
+-- again (reload and teleport). Both stay nil in the repo copy.
+local BUNDLED = nil
+local BOOT = nil
 
 if env.ZenoHub and env.ZenoHub.unload then pcall(env.ZenoHub.unload) end
 
 -- getgenv().ZenoForceHosted = true before running makes a machine that has Dev files load the hosted build
 -- (how the friend's setup is tested without moving the Dev folder).
-local DEV = not env.ZenoForceHosted and isfile(DEV_DIR .. "loader.lua")
-assert(DEV or BASE_URL, "Zeno Hub: no dev files and no BASE_URL")
+local DEV = not BUNDLED and not env.ZenoForceHosted and isfile(DEV_DIR .. "loader.lua")
+assert(BUNDLED or DEV or BASE_URL, "Zeno Hub: no dev files and no BASE_URL")
+
+-- The line that runs the Luarmor loader again: the key has to be set first, the teleport and the reload start from a clean global.
+local function bundled_boot() return ("script_key=%q; %s"):format(tostring(env.script_key or script_key or ""), BOOT) end
 
 local Hub = {
     dev = DEV,
@@ -44,6 +51,7 @@ local Hub = {
 env.ZenoHub = Hub
 
 function Hub.require(name)
+    if BUNDLED then return assert(BUNDLED[name], "Zeno Hub: no module " .. name)(Hub) end
     local path = "src/" .. name .. ".lua"
     local src = DEV and readfile(DEV_DIR .. path) or game:HttpGet(BASE_URL .. path)
     local fn = assert(loadstring(src, "=Zeno/" .. path))
@@ -62,14 +70,14 @@ end
 local qot = queue_on_teleport or (syn and syn.queue_on_teleport)
 if qot and not env.ZenoHubQueued then
     env.ZenoHubQueued = true
-    local boot = DEV and ('loadstring(readfile(%q))()'):format(DEV_DIR .. "loader.lua")
+    local boot = BUNDLED and bundled_boot() or DEV and ('loadstring(readfile(%q))()'):format(DEV_DIR .. "loader.lua")
         or ('loadstring(game:HttpGet(%q))()'):format(BASE_URL .. "loader.lua")
     qot("if getgenv().ZenoHubBooted then return end getgenv().ZenoHubBooted = true " .. boot)
 end
 
 -- Re-run the loader (after a config import or reset) so every module reads the new hub.json.
 function Hub.reload()
-    local src = DEV and readfile(DEV_DIR .. "loader.lua") or game:HttpGet(BASE_URL .. "loader.lua")
+    local src = BUNDLED and bundled_boot() or DEV and readfile(DEV_DIR .. "loader.lua") or game:HttpGet(BASE_URL .. "loader.lua")
     Hub.unload()
     env.ZenoHubBoot = nil
     task.defer(function() loadstring(src)() end)
@@ -135,6 +143,9 @@ if not ok then Hub.Core.log("ERROR abilities:", err) end
 
 ok, err = xpcall(function() Hub.AutoPlay = Hub.require("autoplay") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR autoplay:", err) end
+
+ok, err = xpcall(function() Hub.SmartLog = Hub.require("smartlog") end, debug.traceback)
+if not ok then Hub.Core.log("ERROR smartlog:", err) end
 
 ok, err = xpcall(function() Hub.Phoenix = Hub.require("phoenix") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR phoenix:", err) end
