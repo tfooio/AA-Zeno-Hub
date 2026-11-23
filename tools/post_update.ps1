@@ -7,7 +7,17 @@
 param([Parameter(Mandatory = $true)][string]$File, [switch]$Post, [string]$Role = "")
 $ErrorActionPreference = "Stop"
 if (-not (Test-Path $File)) { Write-Error "Missing changelog file: $File" }
-$text = ([System.IO.File]::ReadAllText((Resolve-Path $File), [System.Text.Encoding]::UTF8)).Trim()
+$raw = ([System.IO.File]::ReadAllText((Resolve-Path $File), [System.Text.Encoding]::UTF8)).Trim()
+# Layout (user, 2026-11-23: simple like the Nousigi posts, no emoji): every line that is not a "- " bullet is a section header, shown in bold with a blank line before it;
+# bullets stay as they are. The file itself stays plain text.
+$out = New-Object System.Collections.Generic.List[string]
+foreach ($line in ($raw -split "`r?`n")) {
+    $l = $line.TrimEnd()
+    if ($l -eq "") { continue }
+    if ($l.StartsWith("- ")) { $out.Add($l) }
+    else { if ($out.Count -gt 0) { $out.Add("") } $out.Add("**" + $l + "**") }
+}
+$text = ($out -join "`n")
 if ($text.Length -gt 4096) { Write-Error "The changelog is $($text.Length) characters; Discord allows 4096 in one embed." }
 $payload = @{
     username = "Zeno Hub"
