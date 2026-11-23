@@ -2,8 +2,9 @@
 local Hub = ...
 local Core, Game = Hub.Core, Hub.Game
 
--- shortcut: tracks Obsidian main, pin a commit if an update breaks the UI.
-local REPO = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
+-- Pinned to the Obsidian commit the hub was built and tested on (MIT, deividcomsono/Obsidian), so an upstream change cannot break users.
+-- Upgrade: change the commit, run the hub in a match, delete workspace\Zeno Hub\Cache.
+local REPO = "https://raw.githubusercontent.com/deividcomsono/Obsidian/67c9cde7647456d60eec215257e938fbbe8688be/"
 -- Three tries, then the copy saved by the first good fetch (Zeno Hub/Cache): a network blip or a GitHub outage used to mean no UI
 -- (3 failed loads in the logs: 2026-10-23, 10-31, 11-01). shortcut: the copy is written once and not refreshed; delete the Cache folder to renew it.
 local CACHE = Core.paths.root .. "/Cache"
