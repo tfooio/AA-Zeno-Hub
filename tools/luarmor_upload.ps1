@@ -1,11 +1,12 @@
-# Replaces the source of the Luarmor script 'Anime Adventures' with dist\ZenoHub.luarmor.lua (run tools\release.ps1 first).
+# Checks the Luarmor script (and tries to replace its source with dist\ZenoHub.luarmor.lua). RESULT 2026-11-23: the lookup works (key + whitelisted IP), but Luarmor refuses the replace with
+# "Missing x-turnstile-token header": that PUT needs a Cloudflare Turnstile (human check) token only a browser can make, which a script must not fake. So the upload stays manual in the dashboard.
 #   powershell -File tools/luarmor_upload.ps1            dry run: finds the project and script, reads the file, sends NOTHING
 #   powershell -File tools/luarmor_upload.ps1 -Upload    replaces the script (PUT /v3/projects/:project/scripts/:script)
 # Needs (never commit either): the account API key in the LUARMOR_API_KEY environment variable (setx LUARMOR_API_KEY <key>, then a new terminal),
 # and this PC's public IP whitelisted in the Luarmor dashboard (the API is closed to other addresses).
 # Docs read 2026-11-23 (docs.luarmor.net): the body field is `script` (raw source); `ffa`, `silent`, `heartbeat`, `lightning` are optional booleans. It is not documented whether an
 # omitted flag keeps its value, so ffa and silent are sent back as read from the account and Heartbeat is sent on (the hub's setup: Heartbeat on, the rest off).
-# UNVERIFIED: this script has not run against the real API yet (no key was available when it was written): run the dry run first.
+# The dry run is still useful: it proves the key and IP work and shows the project, script and version.
 param([switch]$Upload)
 $ErrorActionPreference = "Stop"
 $scriptId = "f7c8e9e8479f09da274d06d9ecbfc33e"   # the id in the Luarmor loader URL (public)
@@ -31,5 +32,12 @@ if (-not $Upload) { Write-Output "Dry run: nothing sent. Add -Upload to replace 
 # 2. replace it
 $body = @{ script = $code; heartbeat = $true; lightning = $false; ffa = [bool]$script.ffa; silent = [bool]$script.silent } | ConvertTo-Json -Compress
 $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
-$res = Invoke-RestMethod -Method Put -Uri "https://api.luarmor.net/v3/projects/$pid_/scripts/$scriptId" -Headers @{ Authorization = $key } -ContentType "application/json" -Body $bytes
-Write-Output ("Uploaded. Reply: " + ($res | ConvertTo-Json -Compress -Depth 4))
+try {
+    $res = Invoke-RestMethod -Method Put -Uri "https://api.luarmor.net/v3/projects/$pid_/scripts/$scriptId" -Headers @{ Authorization = $key } -ContentType "application/json" -Body $bytes
+    Write-Output ("Uploaded. Reply: " + ($res | ConvertTo-Json -Compress -Depth 4))
+} catch {
+    $msg = $_.ErrorDetails.Message
+    if ($msg -match "turnstile") {
+        Write-Output "Luarmor refused the upload: it wants a Cloudflare Turnstile token, which only a browser can produce. Nothing was changed. Upload dist\ZenoHub.luarmor.lua in the Luarmor dashboard instead."
+    } else { throw }
+}
