@@ -55,6 +55,7 @@ local Tabs = {
     Macro = Window:AddTab("Macro", "play"),
     Webhook = Window:AddTab("Webhook", "webhook"),
     Summer = Window:AddTab("Summer", "sun"),
+    Misty = Window:AddTab("Misty", "moon"),
     Dungeon = Window:AddTab("Dungeon", "skull"),
     Game = Window:AddTab("Game", "swords"),
     Units = Window:AddTab("Units", "sparkles"),

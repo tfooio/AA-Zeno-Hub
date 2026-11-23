@@ -21,6 +21,7 @@ local defaults = {
     distance = 50, ground = 60, hill = 80, margin = 0.3, pack = true,
     hybrid_hill = true, -- units that can stand on ground or hills (not buffers, not farms) take a hill when one is in reach: only units on a hill hit Soaring enemies
     kind = {}, mid = {}, slotpos = {}, -- per stage key
+    follow = { enable = true, units = 3, wave = 7 }, -- Follow Teammates' Placement in matchmade matches (see the wrapper after `local hb`)
     unit = {}, -- per unit id: { limit, ulimit, wave, uwave, order, uorder }, saved sparse (v7 below)
     learned = {}, use_learned = true, -- per map, filled by the Map Picker (key names kept): learned[map][unit id] = { {x, y, z}, ... }, the n-th copy of that unit takes the n-th spot
 }
@@ -312,6 +313,10 @@ if Tabs then
         if v ~= METHODS[4] then cfg.method_script = v end -- what Script mode in the Upgrade Order list returns to
         if AutoPlay.refreshLists then AutoPlay.refreshLists() end
     end) })
+
+    a1:AddToggle("AutoPlayFollow", { Text = "Follow Teammates' Placement", Tooltip = "Matchmaking only (never in a party): farms go down at once, your other units wait for the other players' damage units, then stand where theirs do.", Default = cfg.follow.enable, Callback = function(v) cfg.follow.enable = v Core.save_config() end })
+    a1:AddSlider("AutoPlayFollowUnits", { Text = "Wait for Teammate Units", Tooltip = "Damage units of the other players to wait for before placing yours.", Default = cfg.follow.units, Min = 1, Max = 12, Rounding = 0, Callback = function(v) cfg.follow.units = v Core.save_config() end })
+    a1:AddSlider("AutoPlayFollowWave", { Text = "Place Anyway at Wave", Tooltip = "Your units are placed at this wave even when the others have not placed enough.", Default = cfg.follow.wave, Min = 1, Max = 30, Rounding = 0, Callback = function(v) cfg.follow.wave = v Core.save_config() end })
 
     local a2 = adv:AddTab("Position")
     ui.stage = a2:AddLabel("Stage: join a match", true)
@@ -778,6 +783,46 @@ end
 local blacklist = {} -- cell key -> expiry (os.clock)
 local recent = {}    -- { pos, r, t } placed a moment ago, maybe not in _UNITS yet
 local hb -- hotbar, set when the loop starts
+
+-- Follow Teammates' Placement, for every stage got through matchmaking (user, 2026-11-22; the Summer Hunt had its own since 2026-11-03): the farms go down at
+-- once, the other units wait until cfg.follow.units damage units of the other players stand (or wave cfg.follow.wave), then stand where the others' damage
+-- units are (median distance along the lane). A match counts as matchmade when Joiner.matchmake ran in the lobby just before (Core.config.joiner.mmAt,
+-- cleared on every lobby load and pad join); a party never waits (friends running this script would wait for each other). The Summer autopilot keeps its
+-- own copy of this rule (its settings do not pass through here: its pilot table is the cfg).
+do
+    local base = cfg
+    local Players = game:GetService("Players")
+    local function following()
+        local j = Core.config.joiner
+        return base.follow and base.follow.enable and j and j.mmAt and os.time() - j.mmAt < 7200 and #Players:GetPlayers() > 1
+            and not (Hub.Party and Hub.Party.size and Hub.Party.size() >= 2)
+    end
+    cfg = setmetatable({}, {
+        __index = function(_, k)
+            if k == "wave" then
+                return setmetatable({}, {
+                    __index = function(_, slot)
+                        local own = base.wave[slot]
+                        local h = hb and hb[slot]
+                        if not following() or not h or isFarm(h.def) then return own end
+                        local ok, n = pcall(AutoPlay.teammates)
+                        if ok and n >= base.follow.units then return own end
+                        return workspace._wave_num.Value >= base.follow.wave and own or math.huge
+                    end,
+                    __newindex = function(_, slot, v) base.wave[slot] = v end,
+                })
+            elseif k == "distance" then
+                if following() then
+                    local ok, n, med = pcall(AutoPlay.teammates)
+                    if ok and n > 0 and med then return med * 100 end
+                end
+                return base.distance
+            end
+            return base[k]
+        end,
+        __newindex = function(_, k, v) base[k] = v end,
+    })
+end
 
 -- Auto Fuse (docs/features/summer-update.md, verified 2026-11-01): Carrot and Vego get their fusion ability at upgrade 7 of 8, and
 -- the cast on either one returns true only when both are ready. They are capped at 7 (the last upgrade is wasted yen) and the cast

@@ -153,7 +153,7 @@ local function portalKeys()
 end
 local function artifactNames()
     local out = {}
-    for _, id in Game.artifact_worlds() do table.insert(out, Worlds[id].name) end
+    for _, id in Game.artifact_worlds(true) do table.insert(out, Worlds[id].name) end
     return out
 end
 -- shortcut: Infinity Mansion and Daily list every map (no pool data found); narrow if the lists get unwieldy.

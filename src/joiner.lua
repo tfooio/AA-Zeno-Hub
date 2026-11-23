@@ -19,12 +19,17 @@ local defaults = {
     mansion = { enable = false, hard = false },
     portal = { enable = false, portals = {} },
     relics = { enable = false },
-    team = {}, -- mode key -> team slot "1".."6" loaded before that joiner starts (Team Equipper)
+    misty = { enable = false, stage = "Night First", fallback = true, leave = true },
+    tower = { enable = false, floor = 0 },
+    team = {},-- mode key -> team slot "1".."6" loaded before that joiner starts (Team Equipper)
 }
 for k, v in defaults do if cfg[k] == nil then cfg[k] = v end end
 -- Portal tiers (user, 2026-11-04): tiered portals (Sky Portal: portal_depth 3 to 8) are opened lowest or highest tier first, within Lowest / Highest Tier;
 -- lanes: on a map with more than one lane Auto Play places where the lanes have met (src/summer.lua; every stage since 2026-11-09, toggle in the Auto Play tab).
 -- Portals without a tier ignore the tier options.
+if cfg.misty.leave == nil then cfg.misty.leave = true end
+if cfg.misty.idol == nil then cfg.misty.idol = true end
+cfg.misty.idolSlot = cfg.misty.idolSlot or 6
 cfg.portal.order = cfg.portal.order or "Lowest Tier First"
 cfg.portal.min = cfg.portal.min or 1
 cfg.portal.max = cfg.portal.max or 5
@@ -41,7 +46,10 @@ local function prog() return Game.loader().load_core_service(script, "Progressio
 -- string (a string has no .id), so every level read as locked and the World / Legend joiners never joined.
 local function session()
     local ok, svc = pcall(Game.loader().load_client_service, script, "LobbyServiceClient")
-    return ok and svc and svc.session or nil
+    if ok and svc and svc.session then return svc.session end
+    -- in a match the unit service holds the session (the Misty match check asks whether Night is unlocked)
+    local ok2, svc2 = pcall(Game.loader().load_client_service, script, "UnitServiceClient")
+    return ok2 and svc2 and svc2.session or nil
 end
 local function unlocked(levelId)
     local ok, res = pcall(prog().check_if_unlocked_level, session(), Levels[levelId])
@@ -101,6 +109,9 @@ end
 function Joiner.matchmake(id)
     local ui = Game.loader().load_client_service(script, "GUIService").notification_windows_ui
     local sent
+    -- Marks the next match as matchmade (read by Auto Play's Follow Teammates' Placement); saved because OnTeleport does not fire.
+    cfg.mmAt = os.time()
+    Core.save_config()
     ui:show_matchmaking_popup({ _SkipFirst = true, OnFinish = function() end, OnMatchmaking = function() sent = true Game.invoke("request_matchmaking", id) end })
     for _ = 1, 40 do
         local w = ui.Popups:FindFirstChild("CaptchaWindow")
@@ -146,10 +157,12 @@ function modes.raid()
 end
 -- Weekly Artifact stage: it is a level of a raid world, so it uses the raid pads (verified: raid_world, Hard, matchmaking Hard max 6).
 function modes.artifact()
-    local wid = Game.artifact_worlds()[1]
-    local lv = wid and levelOf(wid, "1")
-    if not lv then return nil, "no artifact stage this week" end
-    if not unlocked(lv) then return nil, "locked" end
+    local lv
+    for _, wid in Game.artifact_worlds() do -- bonus stage first, then this week's other one
+        local l = levelOf(wid, "1")
+        if l and unlocked(l) then lv = l break end
+    end
+    if not lv then return nil, "no unlocked artifact stage this week" end
     return { folder = workspace._RAID.Raid, level = lv, diff = "Hard", mm = Levels[lv]._MATCHMAKING and lv or nil }
 end
 function modes.legend()
@@ -300,9 +313,55 @@ function modes.relics()
     return Hub.Relics.plan()
 end
 
+-- Misty Village (update 21.5, 2026-11-22): the three stages are raid levels on the raid pads (verified live on rubithhh: request_lock_level accepted
+-- swordsmith_day, a Hard match started and Auto Play placed). They open by the village clock: Day always, Night at night, Blood Moon on a blood moon night;
+-- Night and Blood Moon need one Day clear. UNVERIFIED: that the Night stage is also open on a Blood Moon night (a refused lock backs off 60 s like any pad).
+local MISTY = { Day = "swordsmith_day", Night = "swordsmith_night", ["Blood Moon"] = "swordsmith_blood_moon" }
+local function mistyOpen(id)
+    if id == "swordsmith_day" then return true end
+    local ok, C = pcall(Game.loader().load_core_service, script, "SwordsmithServiceCore")
+    if not ok or not C then return false end
+    local ok2, res = pcall(id == "swordsmith_night" and C.is_night or C.is_blood_moon, workspace:GetServerTimeNow())
+    return ok2 and res == true
+end
+-- The stage the joiner wants right now: "Night First" (default) is Night while it is open and unlocked, else Day; the other choices are that stage, then Day
+-- when Play Day When Closed is on. Also asked by the match side (src/misty.lua) to leave a Day match when night falls.
+local function mistyWant()
+    local want
+    if cfg.misty.stage == "Blood Moon First" then want = { MISTY["Blood Moon"], MISTY.Night, MISTY.Day }
+    elseif cfg.misty.stage == "Night First" then want = { MISTY.Night, MISTY.Day }
+    else
+        want = { MISTY[cfg.misty.stage] or MISTY.Day }
+        if cfg.misty.fallback and want[1] ~= MISTY.Day then table.insert(want, MISTY.Day) end
+    end
+    for _, lv in want do
+        if unlocked(lv) and mistyOpen(lv) then return lv end
+    end
+end
+function modes.misty()
+    local lv = mistyWant()
+    if not lv then return nil, "no open stage" end
+    return { folder = workspace._RAID.Raid, level = lv, diff = "Hard", mm = Levels[lv]._MATCHMAKING and lv or nil }
+end
+
+-- Misty Tower (event tower, update 21.5): the floor to play is the next uncleared one (EventTowerServiceCore.get_floor_reached, read live: 1 on a fresh account,
+-- slot "main" = event_tower_swordsmith). The game opens a floor as a portal: open_portal_level_new(levelId, { difficulty = "Hard", friends_only = true }),
+-- then request_start_game(pad). UNVERIFIED: the open and start (read from the tower UI code, not run).
+function modes.tower()
+    local ok, E = pcall(Game.loader().load_core_service, script, "EventTowerServiceCore")
+    if not ok or not E then return nil, "no tower service" end
+    local w = E.get_current(workspace:GetServerTimeNow(), E.DEFAULT_SLOT)
+    local s = session()
+    if not w or not s then return nil, "no tower" end
+    local floor = cfg.tower.floor and cfg.tower.floor > 0 and cfg.tower.floor or E.get_floor_reached(s, w)
+    local lv = E.get_floor_level_id(w, floor)
+    if not lv or not E.is_floor_unlocked(s, w, floor) then return nil, "floor locked" end
+    return { openLevel = lv, name = "Misty Tower floor " .. floor }
+end
+
 -- UI name -> mode key; cfg.order is the user's priority (first = tried first).
-local MODES = { World = "world", Legend = "legend", Raid = "raid", ["Infinity Mansion"] = "mansion", Artifact = "artifact", Challenge = "challenge", ["Daily Challenge"] = "daily", Portal = "portal", ["Dungeon Run"] = "dungeon", ["Relic Farm"] = "relics" }
-local MODE_NAMES = { "World", "Legend", "Raid", "Artifact", "Infinity Mansion", "Challenge", "Daily Challenge", "Portal", "Dungeon Run", "Relic Farm" }
+local MODES = { World = "world", Legend = "legend", Raid = "raid", ["Infinity Mansion"] = "mansion", Artifact = "artifact", Challenge = "challenge", ["Daily Challenge"] = "daily", Portal = "portal", ["Dungeon Run"] = "dungeon", ["Relic Farm"] = "relics", ["Misty Village"] = "misty", ["Misty Tower"] = "tower" }
+local MODE_NAMES = { "World", "Legend", "Raid", "Artifact", "Infinity Mansion", "Challenge", "Daily Challenge", "Portal", "Dungeon Run", "Relic Farm", "Misty Village", "Misty Tower" }
 -- A mode missing from the saved order (new mode, or a cleared slot) goes to the end, so it still runs.
 for _, n in MODE_NAMES do
     if not table.find(cfg.order, n) then
@@ -337,7 +396,7 @@ local function teamMatches(slot)
     if nWant == 0 then return nil end
     return nWant == nHave
 end
-local function equipTeam(mode, override)
+local function equipTeam0(mode, override)
     local slot = override or cfg.team[mode]
     if not slot then return end
     local m = teamMatches(slot)
@@ -354,10 +413,77 @@ local function equipTeam(mode, override)
     Core.log("joiner: team", slot, "not fully equipped, joining anyway", mode)
 end
 
+-- High Cost and Idol (user, 2026-11-22): the Misty Night stages carry two modifiers that rotate every hour (read live: Infested + High Cost, High Cost II + Elemental,
+-- Short Range + Burst ... ; High Cost is every 50% more up to 250% more on all costs) and Idol (hoshino, Idol (Star) = hoshino_evolved) negates every High Cost effect.
+-- With "Bring Idol on High Cost" on, an owned Idol that is not on the hotbar goes into the chosen slot when the stage about to be joined has High Cost, and the unit it
+-- replaced comes back when a stage without High Cost is joined. Nobody who does not own her loses anything: nothing happens. UNVERIFIED live: no test account owns Idol.
+local function highCost(levelId)
+    local ok, C = pcall(Game.loader().load_core_service, script, "SwordsmithServiceCore")
+    local c = Levels[levelId] and table.clone(Levels[levelId])
+    if not (ok and C and c and pcall(C.apply_rotation, c, workspace:GetServerTimeNow())) then return false end
+    for _, m in c._levelmodifiers or {} do
+        if family(m.id) == "high_cost" then return true end
+    end
+    return false
+end
+local function equippedAt(pd, slot) return pd.collection.equipped_units[tostring(slot)] or pd.collection.equipped_units[tonumber(slot)] end
+local function equippedSlot(pd, uuid)
+    for slot, id in pd.collection.equipped_units do if id == uuid then return tostring(slot) end end
+end
+local function setSlot(pd, slot, uuid) -- same pause-and-check as the Summer equip: the server drops a call sent right after another
+    for _ = 1, 3 do
+        if equippedAt(pd, slot) == uuid then return true end
+        local cur = equippedAt(pd, slot)
+        if cur then Game.invoke("unequip_unit", cur) task.wait(1.2) end
+        if equippedSlot(pd, uuid) then Game.invoke("unequip_unit", uuid) task.wait(1.2) end
+        Game.invoke("equip_unit", uuid, tostring(slot))
+        task.wait(1.2)
+    end
+    return equippedAt(pd, slot) == uuid
+end
+local function idolSwap(levelId)
+    if not cfg.misty.idol then return end
+    local pd = Game.profile()
+    if not pd then return end
+    local idol, score
+    for uuid, u in pd.collection.owned_units do
+        if u.unit_id:find("^hoshino") then
+            local s = (u.unit_id:find("evolved") and 1e9 or 0) + (u.xp or 0)
+            if not score or s > score then idol, score = uuid, s end
+        end
+    end
+    local sw = cfg.misty.swapped -- { slot, uuid }: what Idol replaced
+    if idol and highCost(levelId) then
+        if equippedSlot(pd, idol) then return end -- already on the team
+        local slot = tostring(cfg.misty.idolSlot or 6)
+        cfg.misty.swapped = { slot = slot, uuid = equippedAt(pd, slot) }
+        Core.save_config()
+        Core.log("joiner: High Cost stage, Idol into slot", slot)
+        setSlot(pd, slot, idol)
+    elseif sw then
+        -- back to the normal team, only if Idol still sits where she was put (a team load in between already replaced her)
+        if idol and equippedAt(pd, sw.slot) == idol and sw.uuid and pd.collection.owned_units[sw.uuid] then
+            Core.log("joiner: no High Cost, unit back into slot", sw.slot)
+            setSlot(pd, sw.slot, sw.uuid)
+        end
+        cfg.misty.swapped = nil
+        Core.save_config()
+    end
+end
+local planLevel -- the level the joiner is about to join (set in try)
+local function equipTeam(mode, override)
+    equipTeam0(mode, override)
+    if mode == "misty" and planLevel then
+        local ok, err = pcall(idolSwap, planLevel)
+        if not ok then Core.log("ERROR joiner idol", err) end
+    end
+end
+
 local function try(mode)
     local ok, plan, why = pcall(modes[mode])
     if not ok then Core.log("ERROR joiner", mode, plan) return false end
     if not plan then return false, why end
+    planLevel = plan.level
     if plan.mm and cfg[mode].mm then
         equipTeam(mode)
         Core.log("joiner", mode, "matchmaking", plan.mm)
@@ -377,6 +503,7 @@ local function try(mode)
         end
         return true
     end
+    cfg.mmAt = nil -- a pad, portal or direct join is not a matchmade match
     if plan.direct then
         equipTeam(mode)
         Core.log("joiner", mode, table.unpack(plan.direct, 2))
@@ -387,7 +514,7 @@ local function try(mode)
         if alive() then Core.log("joiner: no teleport after start", mode) end
         return true
     end
-    if plan.portal then
+    if plan.portal or plan.openLevel then
         -- A pad already ours (earlier attempt, start refused) is reused, so no second try is spent.
         local pad = ownPortalPad()
         if not pad then
@@ -396,7 +523,8 @@ local function try(mode)
             equipTeam(mode, (plan.depth or 0) >= cfg.portal.highFrom and cfg.team.portal_high or nil)
             Core.log("joiner", mode, plan.name, plan.depth and plan.depth > 0 and ("tier " .. plan.depth) or "")
             if Hub.Party then pcall(Hub.Party.prepare) end
-            Game.invoke("use_portal", plan.portal, { friends_only = true })
+            if plan.openLevel then Game.invoke("open_portal_level_new", plan.openLevel, { difficulty = "Hard", friends_only = true })
+            else Game.invoke("use_portal", plan.portal, { friends_only = true }) end
             -- 15 s: a pad that shows up late must not lead to a second use_portal (4 "portal not opened" in the logs, each followed by another call 3 s later)
             for _ = 1, 60 do pad = ownPortalPad() if pad then break end task.wait(0.25) end
         end
@@ -446,6 +574,7 @@ local function try(mode)
 end
 
 if Hub.mode == "lobby" then
+    cfg.mmAt = nil -- back in the lobby: the last match is over
     task.spawn(function()
         task.wait(cfg.cooldown)
         while alive() do
@@ -479,7 +608,7 @@ if Tabs then
     setting:AddSlider("JoinCooldown", { Text = "Joiner Cooldown (second)", Tooltip = "Wait in the lobby before joining.", Default = cfg.cooldown, Min = 0, Max = 60, Rounding = 0, Callback = set(cfg, "cooldown") })
     setting:AddLabel("Priority: when several joiners are on, the first available one in this order is joined. Use the arrows to move a mode.", true)
     local MODE_ICONS = { World = "globe", Legend = "crown", Raid = "swords", ["Infinity Mansion"] = "castle", Artifact = "gem", Challenge = "trophy", ["Daily Challenge"] = "calendar-check",
-        Portal = "orbit", ["Dungeon Run"] = "skull", ["Relic Farm"] = "gem" }
+        Portal = "orbit", ["Dungeon Run"] = "skull", ["Relic Farm"] = "gem", ["Misty Village"] = "moon", ["Misty Tower"] = "tower-control" }
     local items = {}
     for _, n in MODE_NAMES do items[#items + 1] = { key = n, text = n, icon = MODE_ICONS[n] } end
     Hub.UIKit.rankList(Hub.UI.Library, setting, "JoinPriorityList", {
@@ -532,6 +661,19 @@ if Tabs then
     raid:AddDropdown("JoinRaidLevel", { Text = "Select Level", Values = { "Level 1", "Level 2", "Level 3", "Level 4", "Level 5" }, Default = cfg.raid.level, Callback = set(cfg.raid, "level") })
     raid:AddToggle("JoinRaidMM", { Text = "Use Matchmaking", Tooltip = MM_TIP, Default = cfg.raid.mm, Callback = set(cfg.raid, "mm") })
 
+    local misty = T:AddRightGroupbox("Misty Village Joiner", "moon")
+    misty:AddToggle("JoinMisty", { Text = "Auto Join Misty Village", Tooltip = "Joins a Misty Village stage on a raid pad (Hard).", Default = cfg.misty.enable, Callback = set(cfg.misty, "enable") })
+    misty:AddDropdown("JoinMistyStage", { Text = "Select Stage", Tooltip = "Night First plays the Night stage whenever the village is at night, Day otherwise. Night and Blood Moon need one Day clear. Day gives Scarlet Ore, Night pays 5x the Dawn Coins and relic shards, Blood Moon is far harder.", Values = { "Night First", "Blood Moon First", "Day", "Night", "Blood Moon" }, Default = cfg.misty.stage, Callback = set(cfg.misty, "stage") })
+    misty:AddToggle("JoinMistyLeave", { Text = "Leave for Night or Blood Moon", Tooltip = "Leaves a Day or Night match as soon as a better stage you selected (Night First, Blood Moon First, Night, Blood Moon) opens, so the joiner takes it.", Default = cfg.misty.leave, Callback = set(cfg.misty, "leave") })
+    misty:AddToggle("JoinMistyIdol", { Text = "Bring Idol on High Cost", Tooltip = "The Night stages rotate their modifiers every hour. When the stage you are about to join has High Cost, an Idol you own goes into the slot below (she negates High Cost); the unit she replaced comes back on a stage without it. Does nothing if you do not own her.", Default = cfg.misty.idol, Callback = set(cfg.misty, "idol") })
+    misty:AddSlider("JoinMistyIdolSlot", { Text = "Idol Slot", Tooltip = "The hotbar slot Idol takes on High Cost stages.", Default = cfg.misty.idolSlot, Min = 1, Max = 6, Rounding = 0, Callback = set(cfg.misty, "idolSlot") })
+    misty:AddToggle("JoinMistyFallback", { Text = "Play Day When Closed", Tooltip = "Joins the Day stage while the selected stage is closed or locked.", Default = cfg.misty.fallback, Callback = set(cfg.misty, "fallback") })
+    misty:AddToggle("JoinMistyMM", { Text = "Use Matchmaking", Tooltip = MM_TIP, Default = cfg.misty.mm, Callback = set(cfg.misty, "mm") })
+
+    misty:AddDivider()
+    misty:AddToggle("JoinTower", { Text = "Auto Join Misty Tower", Tooltip = "Plays the Misty Tower solo: the next floor you have not cleared (first clears give Dawn Coins).", Default = cfg.tower.enable, Callback = set(cfg.tower, "enable") })
+    misty:AddSlider("JoinTowerFloor", { Text = "Tower Floor", Tooltip = "0 = the next uncleared floor. Another number replays that floor (no first-clear rewards).", Default = cfg.tower.floor, Min = 0, Max = 200, Rounding = 0, Callback = set(cfg.tower, "floor") })
+
     local art = T:AddRightGroupbox("Artifact Joiner", "gem")
     art:AddToggle("JoinArtifact", { Text = "Auto Join Artifact Stage", Tooltip = "Joins this week's Artifact stage (Hard) on a raid pad. The stage changes weekly; the hub follows it.", Default = cfg.artifact.enable, Callback = set(cfg.artifact, "enable") })
     art:AddToggle("JoinArtifactMM", { Text = "Use Matchmaking", Tooltip = MM_TIP, Default = cfg.artifact.mm, Callback = set(cfg.artifact, "mm") })
@@ -583,4 +725,8 @@ if Tabs then
 end
 
 Joiner.modes, Joiner.highest, Joiner.unlocked = modes, highest, unlocked
+-- False for a Misty Village stage the village clock has closed (the relic planner skips it).
+Joiner.mistyWant = mistyWant
+Joiner.highCost = highCost -- read from the executor to check the rotation
+function Joiner.open(levelId) return not (Levels[levelId] and Levels[levelId]._swordsmith) or mistyOpen(levelId) end
 return Joiner

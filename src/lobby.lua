@@ -10,7 +10,7 @@ local LP = game:GetService("Players").LocalPlayer
 local cfg = Core.config.lobby or {}
 Core.config.lobby = cfg
 local defaults = {
-    claim = { quest = false, mission = false, level = false, battlepass = false },
+    claim = { quest = false, mission = false, level = false, battlepass = false, npc = false },
     shop = { enable = false, items = {}, known = {} },
     -- Gambler's Shop (the game's "MadokaShop"): items are keyed "<id>" or "<id>_<n>"; known = key -> item id.
     gambler = { enable = false, items = {}, known = {} },
@@ -127,6 +127,7 @@ local function notify(title, text)
 end
 
 -- Claimers ------------------------------------------------------------------------------------------------
+local npcWait = {} -- event NPC quest id -> os.clock() before which it is not tried again
 local function claim()
     local c = cfg.claim
     local session = svc().session
@@ -172,6 +173,40 @@ local function claim()
         end
     end
     if c.battlepass then call("claim_battlepass_rewards") end
+    -- Event NPC quests (update 21.5: Village Watch, Lovey, Misty; QuestsEvent entries with _AVAILABLE_NPC_QUEST). The NPC dialogue calls accept_npc_quest(id) and,
+    -- when the quest is done, redeem_quest(uuid) (read from the NPC client code). UNVERIFIED: whether the server wants the player at the NPC; a refusal waits 10 min.
+    -- Every quest the game lets a player accept (user, 2026-11-22: "auto accept every quest in the game"): QuestsEvent entries with _AVAILABLE_NPC_QUEST go through
+    -- accept_npc_quest, Quests / QuestsEvent entries with client_requestable through request_add_unique_quest (the NPC dialogue's accept_new_quest). Read live:
+    -- 5 NPC quests are open (shibuya_daily, summer2_aqua_party, summer2_nami_weather, swordsmith_lovey_hatred, swordsmith_misty_pot), none is client_requestable.
+    -- The update quests (swordsmith_update_*, Village Watch) are added by the game itself and claimed by Auto Claim Quest.
+    if c.npc then
+        local qh = session.quest_handler
+        local now = os.time()
+        for _, set in { "QuestsEvent", "Quests" } do
+            for id, q in Game.data(set) do
+                if type(q) == "table" and (q._AVAILABLE_NPC_QUEST or q.client_requestable) and not q._EVENT_EXPIRED and not (q.expiry_time and now >= q.expiry_time)
+                    and (npcWait[id] or 0) < os.clock() and not qh:completed_unique_quest(id) then
+                    local last = q._quest_cooldown and qh.quest_profile_data.quests_cooldown_last_accept[id]
+                    if last and now - last < q._quest_cooldown then continue end
+                    if not qh:has_quest(id) then
+                        local call = q._AVAILABLE_NPC_QUEST and "accept_npc_quest" or "request_add_unique_quest"
+                        local ok, res, why = pcall(Game.invoke, call, id)
+                        Core.log("lobby quest accept", id, call, tostring(ok and res), tostring(why))
+                        if not (ok and res) then npcWait[id] = os.clock() + 600 end
+                        task.wait(1)
+                    else
+                        local uq = qh:get_first_unique_quest_by_id(id)
+                        local ok, done = pcall(QC.is_quest_complete, session, uq)
+                        if uq and ok and done then
+                            Core.log("lobby quest redeem", id, tostring(Game.invoke("redeem_quest", uq.uuid)))
+                            npcWait[id] = os.clock() + 600
+                            task.wait(1)
+                        end
+                    end
+                end
+            end
+        end
+    end
 end
 
 -- Gold shop -----------------------------------------------------------------------------------------------
@@ -513,7 +548,7 @@ local function every(name, sec, enabled, fn, noProfile)
     end)
 end
 if LOBBY then
-    every("claim", 60, function() local c = cfg.claim return c.quest or c.mission or c.level or c.battlepass end, claim)
+    every("claim", 60, function() local c = cfg.claim return c.quest or c.mission or c.level or c.battlepass or c.npc end, claim)
     every("shop", 30, function() return cfg.shop.enable end, function() shop() Core.save_config() end)
     every("gambler", 30, function() return cfg.gambler.enable end, function() gambler() Core.save_config() end)
     every("stars", 15, function() return cfg.stars.enable end, stars)
@@ -580,6 +615,7 @@ local function buildUI()
     cl:AddToggle("LobbyClaimMission", { Text = "Auto Accept Daily Mission", Default = cfg.claim.mission, Callback = set(cfg.claim, "mission") })
     cl:AddToggle("LobbyClaimLevel", { Text = "Auto Claim Level Milestone", Default = cfg.claim.level, Callback = set(cfg.claim, "level") })
     cl:AddToggle("LobbyClaimBattlepass", { Text = "Auto Claim Battlepass", Default = cfg.claim.battlepass, Callback = set(cfg.claim, "battlepass") })
+    cl:AddToggle("LobbyClaimNpc", { Text = "Auto Accept All Quests", Tooltip = "Accepts every quest the game offers (event NPC quests such as Lovey and Misty, and any other requestable quest) and claims them when done.", Default = cfg.claim.npc, Callback = set(cfg.claim, "npc") })
 
     -- Shop
     local pool = {}

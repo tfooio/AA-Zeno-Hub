@@ -20,9 +20,13 @@ local SPEC = {
         right = { "Summer Shop", "Summer Merchant", "Summer Skins", "Custom Card Priority", "Custom Weather Card Priority" },
         height = { ["Custom Card Priority"] = 320, ["Custom Weather Card Priority"] = 320 },
     },
+    Misty = {
+        left = { "Village Forge", "Evolve Materials" },
+        right = { "Defenses" },
+    },
     Joiner = {
         left = { "Auto Join Setting", "World Joiner", "Legend Joiner", "Raid Joiner", "Challenge Joiner", "Daily Challenge Joiner", "Team Equipper" },
-        right = { "Infinity Mansion Joiner", "Portal Joiner", "Artifact Joiner", "Party Farming", "Server", "Relic Farm" },
+        right = { "Misty Village Joiner", "Infinity Mansion Joiner", "Portal Joiner", "Artifact Joiner", "Party Farming", "Server", "Relic Farm" },
         height = { ["Auto Join Setting"] = 300 },
         collapsed = { ["Team Equipper"] = true },
     },

@@ -9,6 +9,7 @@ local UIS = game:GetService("UserInputService")
 local env = getgenv()
 
 local cfg = Core.config.game or {}
+cfg.pause_auto_upgrade = nil -- a toggle of 2026-11-22 that touched the game's own Auto Upgrade; removed (user: leave it alone)
 Core.config.game = cfg
 local defaults = {
     sell = { enable = false, wave = 0, types = {} },

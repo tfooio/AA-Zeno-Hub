@@ -139,7 +139,7 @@ end
 local function eligible()
     local out = {}
     for _, s in stages do
-        if (blocked[s.id] or 0) < os.clock() and triesLeft(s) > 0 and Hub.Joiner.unlocked(s.id) then table.insert(out, s) end
+        if (blocked[s.id] or 0) < os.clock() and triesLeft(s) > 0 and Hub.Joiner.unlocked(s.id) and Hub.Joiner.open(s.id) then table.insert(out, s) end
     end
     return out
 end

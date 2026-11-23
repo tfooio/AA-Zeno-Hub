@@ -50,10 +50,21 @@ function Game.worlds(kind)
 end
 
 -- Weekly Artifact stage (verified 2026-11-04: raid world with `_artifact_stage`, this week artifact_usopp_ts). Only the live week is in Worlds.
-function Game.artifact_worlds()
-    local out = {}
-    for id, w in Game.data("Worlds") do if w._artifact_stage then table.insert(out, id) end end
-    table.sort(out)
+-- This week's Artifact stages, bonus stage first (update 21.5, 2026-11-22: two a week, Puppet Island is the bonus one with a guaranteed drop at 5 clears).
+-- get_current_artifacts = { world_ids, bonus_world_ids, ends_at } (read live). Fallback: every world flagged _artifact_stage (all four, not only this week's).
+function Game.artifact_worlds(all)
+    local out, seen = {}, {}
+    local ok, cur = false, nil
+    if not all then ok, cur = pcall(Game.invoke, "get_current_artifacts") end
+    if ok and type(cur) == "table" then
+        for _, list in { cur.bonus_world_ids or {}, cur.world_ids or {} } do
+            for _, id in list do if not seen[id] then seen[id] = true table.insert(out, id) end end
+        end
+    end
+    if #out == 0 then
+        for id, w in Game.data("Worlds") do if w._artifact_stage then table.insert(out, id) end end
+        table.sort(out)
+    end
     return out
 end
 
@@ -75,6 +86,7 @@ function Game.stage(ld)
     if ld._is_map_or_portal_level then return "Portal", mapName end
     if w and w.legend_stage then return "Legend", w.name end
     if w and w._artifact_stage then return "Artifact", w.name end
+    if w and w._event_tower then return "Event", w.name end -- Misty Tower (update 21.5); it read as "Story" before (live log: "autoplay start Story | Misty Tower")
     if w and w.raid_world then return "Raid", w.name end
     if w then return id:find("_infinite$") and "Infinite" or "Story", w.name end
     -- No world: the current event (verified: april2_event, _gamemode "raid", Future City).
