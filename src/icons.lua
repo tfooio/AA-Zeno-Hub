@@ -113,6 +113,12 @@ function Icons.export()
         local o = assets.gui._OverrideItemIcons:FindFirstChild(id)
         if o then save("zh_" .. id, o.Image) end
     end
+    -- Misty Village currencies (update 21.5): flat images in the item data (Items.<id>.override_item_model), saved as zh_dawn_coin / zh_scarlet_ore.
+    local Items = Game.data("Items")
+    for id, name in { swordsmith_dawn_coin = "dawn_coin", swordsmith_scarlet_ore = "scarlet_ore" } do
+        local d = Items[id]
+        if d and d.override_item_model then save("zh_" .. name, d.override_item_model) end
+    end
     return done, failed, DIR
 end
 

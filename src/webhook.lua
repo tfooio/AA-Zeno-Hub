@@ -101,7 +101,11 @@ local STAGE = { story = "Story", raid = "Raid", challenge = "Challenge", infinit
 -- Remnant totals (user, 2026-10-26): "(Total: N)" next to what a match or chest run gave. The lobby reads the real count
 -- from the profile (profile_data.inventory.normal_items); a match has no profile, so the last lobby reading is kept in
 -- Data/totals_<user>.json and each match's drops are added to it. Unknown total = no suffix, never a guess.
-local TRACK = { star_remnant = true, star_remnant_limited = true, SummerPearls = true, gems = true, gold = true, xp = true, trait = true }
+local TRACK = { star_remnant = true, star_remnant_limited = true, SummerPearls = true, gems = true, gold = true, xp = true, trait = true, swordsmith_dawn_coin = true, swordsmith_scarlet_ore = true }
+-- Misty Village currencies (update 21.5): listed under Rewards with the amount of the whole match (game_finished.item_reward, read live 2026-11-22: a Day win gave
+-- item_reward = { dawn coin 56, scarlet ore 66 } while new_items only held the 20-coin win bonus), so they are left out of the Drops list and counted from item_reward.
+local GAINED = { "swordsmith_scarlet_ore", "swordsmith_dawn_coin" }
+local IS_GAINED = { swordsmith_scarlet_ore = true, swordsmith_dawn_coin = true }
 local RESOURCE = { SummerPearls = true } -- kept in profile_data.resources (user, 2026-11-02), not inventory.normal_items
 local TOP = { gems = "gem_amount", gold = "gold_amount", xp = "player_xp", trait = "trait_reroll_tokens" } -- profile_data top-level fields (seen live 2026-11-10)
 local totalsFile = Core.paths.data .. "/totals_" .. game:GetService("Players").LocalPlayer.Name .. ".json"
@@ -141,10 +145,21 @@ local function commas(n) return (tostring(math.floor(n)):reverse():gsub("(%d%d%d
 local function totalOf(id) return TRACK[id] and totals[id] and (" · %s total"):format(commas(totals[id])) or "" end
 
 -- Custom emoji for currencies: cfg.emoji["gems"] = "<:zh_gems:123...>" (pasted from Discord, see the Webhook tab).
-local ICON_ALIAS = { star_remnant_limited = "star_remnant" } -- the game uses one icon for both
+local ICON_ALIAS = { star_remnant_limited = "star_remnant", swordsmith_dawn_coin = "dawn_coin", swordsmith_scarlet_ore = "scarlet_ore" } -- the game uses one icon for both Star Remnants; paste <:zh_dawn_coin:id> and <:zh_scarlet_ore:id> for the Misty currencies
+-- Built-in emoji (user, 2026-11-22: friends should not have to upload their own): the icons were uploaded once to the owner's Discord server and a webhook can
+-- use a custom emoji from any server, because the id is public. An emoji already saved in a config (cfg.emoji, there is no box for it any more) wins; an emoji that is later deleted from that server
+-- shows as plain text, so keep the server. UNVERIFIED: a friend's webhook rendering them (never tested outside the owner's server). Add dawn_coin and scarlet_ore
+-- here (and add the PNG with the dev-only icons.lua exporter: Hub.require("icons").export() from the executor, nothing in the UI any more).
+local DEFAULT_EMOJI = {
+    gems = "<:zh_gems:1569722856907079822>", gold = "<:zh_gold:1569722904382414919>", star_remnant = "<:zh_star_remnant:1569728496476094585>",
+    trait = "<:zh_trait:1569728184604164189>", summerpearls = "<:zh_summerpearls:1569722957784416398>", gemslegacy = "<:zh_gemslegacy:1569722881808797817>",
+    aprilcoins = "<:zh_aprilcoins:1569722806273314907>", holidaystars = "<:zh_holidaystars:1569722921960738848>", candies = "<:zh_candies:1569722835402752070>",
+    jewels = "<:zh_jewels:1569722940843499610>",
+    dawn_coin = "<:zh_dawn_coin:1574283338888257679>", scarlet_ore = "<:zh_scarlet_ore:1574283381741584424>", -- Misty Village, uploaded 2026-11-22
+}
 local function icon(key)
-    key = ICON_ALIAS[key] or key
-    local e = cfg.emoji[tostring(key):lower()]
+    key = tostring(ICON_ALIAS[key] or key):lower()
+    local e = cfg.emoji[key] or DEFAULT_EMOJI[key]
     return e and (e .. " ") or ""
 end
 
@@ -242,12 +257,13 @@ end
 local BALANCES = {
     { "gems", "Gems" }, { "gold", "Gold" }, { "SummerPearls", "Summer Pearls" },
     { "star_remnant", "Star Remnant" }, { "star_remnant_limited", "Star Remnant (Limited)" }, { "trait", "Trait Rerolls" },
+    { "swordsmith_dawn_coin", "Dawn Coins" }, { "swordsmith_scarlet_ore", "Scarlet Ore" },
 }
 local function balanceFields()
     local cols = { {}, {} }
     for i, b in BALANCES do
         local n = totals[b[1]]
-        table.insert(cols[i <= 3 and 1 or 2], ("%s%s **%s**"):format(icon(b[1]), b[2], n and commas(n) or "-"))
+        table.insert(cols[i <= math.ceil(#BALANCES / 2) and 1 or 2], ("%s%s **%s**"):format(icon(b[1]), b[2], n and commas(n) or "-"))
     end
     return { name = "Balances", value = table.concat(cols[1], "\n"), inline = true },
         { name = "\u{200b}", value = table.concat(cols[2], "\n"), inline = true }
@@ -263,10 +279,22 @@ function Webhook.embed(rec)
     for k, v in rec.resources or {} do
         if type(v) == "number" and v > 0 then table.insert(rewards, gainLine(k, itemName(k), v)) end
     end
+    local gotReward = type(rec.item_reward) == "table"
+    if gotReward then
+        for _, id in GAINED do
+            local n = tonumber(rec.item_reward[id])
+            if n and n > 0 then table.insert(rewards, gainLine(id, itemName(id), n)) end
+        end
+    end
     if (rec.xp or 0) > 0 then table.insert(rewards, ("XP **+%s**"):format(commas(rec.xp))) end
     local drops = {}
     drop_lines(rec.new_units, drops, rec.new_unit_ids or {})
-    drop_lines(rec.new_items, drops)
+    local newItems = rec.new_items
+    if gotReward and type(newItems) == "table" then -- the Misty currencies are in Rewards already
+        newItems = {}
+        for _, d in rec.new_items do if not (type(d) == "table" and IS_GAINED[d.item_id]) then table.insert(newItems, d) end end
+    end
+    drop_lines(newItems, drops)
     local stage = rec.stage or STAGE[rec.mode] or (rec.mode and readable(rec.mode)) or "-"
     if tostring(rec.name or ""):find("^Dungeon Room") then stage = "Dungeon Run" end
     local map = rec.map and data("Maps")[rec.map]
@@ -416,30 +444,6 @@ if Tabs then
             notify(ok and "test sent" or ("test failed: " .. tostring(code)))
         end)
     end)
-    box:AddButton("Export currency icons", function()
-        task.spawn(function()
-            local ok, done, _, dir = pcall(function() return Hub.require("icons").export() end)
-            notify(ok and ("%d icons saved to workspace/%s"):format(#done, dir) or ("export failed: " .. tostring(done)))
-        end)
-    end)
-    local emojiCount = 0
-    for _ in cfg.emoji do emojiCount += 1 end
-    box:AddInput("WebhookEmoji", {
-        Text = ("Currency emoji (%d set)"):format(emojiCount),
-        Tooltip = "Optional. Press Export currency icons, upload the PNGs to your Discord server as emoji, send them in a message with a backslash (\\:zh_gems:), then paste the <:zh_gems:123> text here.",
-        Default = "",
-        Placeholder = "paste <:zh_gems:123...> <:zh_gold:456...>",
-        Finished = true,
-        Callback = function(v)
-            local n = 0
-            for name, id in (v or ""):gmatch("<a?:zh_([%w_]+):(%d+)>") do
-                cfg.emoji[name] = ("<:zh_%s:%s>"):format(name, id)
-                n += 1
-            end
-            if n > 0 then Core.save_config() end
-            notify(n > 0 and (n .. " emoji saved") or "no <:zh_name:id> emoji found")
-        end,
-    })
     box:AddInput("WebhookDiscordId", {
         Text = "Discord User ID (pings)",
         Tooltip = "Discord: Settings > Advanced > Developer Mode on, then right-click yourself > Copy User ID.",
@@ -464,7 +468,11 @@ end
 -- Spawned so the HTTP call does not delay match.lua's next/replay on the same game_finished.
 local unsub = Core.on("run_finished", function(rec)
     -- Totals first, even with the notification off, so the next report is right.
-    for _, d in rec.new_items or {} do if type(d) == "table" and d.item_id then addGain(d.item_id, d.amount) end end
+    local gotReward = type(rec.item_reward) == "table"
+    for _, d in rec.new_items or {} do
+        if type(d) == "table" and d.item_id and not (gotReward and IS_GAINED[d.item_id]) then addGain(d.item_id, d.amount) end
+    end
+    if gotReward then for _, id in GAINED do addGain(id, rec.item_reward[id]) end end
     for k, v in rec.resources or {} do addGain(k, v) end
     addGain("gems", rec.gems) addGain("gold", rec.gold) addGain("xp", rec.xp)
     local hit = cfg.rare and pingDrops(rec) or ""

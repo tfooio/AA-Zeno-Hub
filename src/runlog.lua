@@ -59,6 +59,7 @@ function RunLog.record(result)
         gold = result.gold_reward,
         xp = result.xp_reward,
         resources = plain(result.resource_reward, 0),
+        item_reward = plain(result.item_reward, 0), -- id -> amount of every item the match gave (Misty Village: Scarlet Ore, Dawn Coins)
         new_units = plain(result.new_units, 0),
         new_unit_ids = unit_ids(result.new_units),
         new_items = plain(result.new_items, 0),

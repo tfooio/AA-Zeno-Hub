@@ -356,7 +356,7 @@ function modes.tower()
     local floor = cfg.tower.floor and cfg.tower.floor > 0 and cfg.tower.floor or E.get_floor_reached(s, w)
     local lv = E.get_floor_level_id(w, floor)
     if not lv or not E.is_floor_unlocked(s, w, floor) then return nil, "floor locked" end
-    return { openLevel = lv, name = "Misty Tower floor " .. floor }
+    return { openLevel = lv, name = "Misty Tower floor " .. floor, mm = Levels[lv]._MATCHMAKING and lv or nil }
 end
 
 -- UI name -> mode key; cfg.order is the user's priority (first = tried first).
@@ -671,8 +671,9 @@ if Tabs then
     misty:AddToggle("JoinMistyMM", { Text = "Use Matchmaking", Tooltip = MM_TIP, Default = cfg.misty.mm, Callback = set(cfg.misty, "mm") })
 
     misty:AddDivider()
-    misty:AddToggle("JoinTower", { Text = "Auto Join Misty Tower", Tooltip = "Plays the Misty Tower solo: the next floor you have not cleared (first clears give Dawn Coins).", Default = cfg.tower.enable, Callback = set(cfg.tower, "enable") })
+    misty:AddToggle("JoinTower", { Text = "Auto Join Misty Tower", Tooltip = "Plays the Misty Tower, solo by default (a duo with Use Matchmaking): the next floor you have not cleared (first clears give Dawn Coins).", Default = cfg.tower.enable, Callback = set(cfg.tower, "enable") })
     misty:AddSlider("JoinTowerFloor", { Text = "Tower Floor", Tooltip = "0 = the next uncleared floor. Another number replays that floor (no first-clear rewards).", Default = cfg.tower.floor, Min = 0, Max = 200, Rounding = 0, Callback = set(cfg.tower, "floor") })
+    misty:AddToggle("JoinTowerMM", { Text = "Use Matchmaking (Tower)", Tooltip = MM_TIP .. " The Misty Tower is a duo mode: you are matched with one other player.", Default = cfg.tower.mm, Callback = set(cfg.tower, "mm") })
 
     local art = T:AddRightGroupbox("Artifact Joiner", "gem")
     art:AddToggle("JoinArtifact", { Text = "Auto Join Artifact Stage", Tooltip = "Joins this week's Artifact stage (Hard) on a raid pad. The stage changes weekly; the hub follows it.", Default = cfg.artifact.enable, Callback = set(cfg.artifact, "enable") })
