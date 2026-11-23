@@ -30,6 +30,7 @@ for k, v in defaults do if cfg[k] == nil then cfg[k] = v end end
 if cfg.misty.leave == nil then cfg.misty.leave = true end
 if cfg.misty.idol == nil then cfg.misty.idol = true end
 cfg.misty.idolSlot = cfg.misty.idolSlot or 6
+cfg.misty.skip = cfg.misty.skip or { high_cost = true } -- ignored modifiers (family ids): High Cost by default
 cfg.portal.order = cfg.portal.order or "Lowest Tier First"
 cfg.portal.min = cfg.portal.min or 1
 cfg.portal.max = cfg.portal.max or 5
@@ -107,7 +108,15 @@ end
 -- its own popup (NotificationWindowsUI._show_matchmaking_captcha), so we go through that popup: read the code it shows, type it into its box and
 -- press Yes; the popup then sends request_matchmaking(id). A code accepted within 300 s skips the window; a second try within 30 s is refused by the game.
 function Joiner.matchmake(id)
-    local ui = Game.loader().load_client_service(script, "GUIService").notification_windows_ui
+    -- The game's popup UI does not exist for the first seconds after a lobby load (log 2026-11-23 00:11: "attempt to index nil with 'show_matchmaking_popup'"): wait for it.
+    local ui
+    for _ = 1, 60 do
+        local ok, gui = pcall(Game.loader().load_client_service, script, "GUIService")
+        ui = ok and gui and gui.notification_windows_ui
+        if ui and ui.show_matchmaking_popup then break end
+        task.wait(0.5)
+    end
+    if not (ui and ui.show_matchmaking_popup) then return false end
     local sent
     -- Marks the next match as matchmade (read by Auto Play's Follow Teammates' Placement); saved because OnTeleport does not fire.
     cfg.mmAt = os.time()
@@ -326,6 +335,34 @@ local function mistyOpen(id)
 end
 -- The stage the joiner wants right now: "Night First" (default) is Night while it is open and unlocked, else Day; the other choices are that stage, then Day
 -- when Play Day When Closed is on. Also asked by the match side (src/misty.lua) to leave a Day match when night falls.
+-- Ignore Modifiers (user, 2026-11-23: High Cost is unplayable without Idol and an alt struggled): the Night stages rotate two modifiers every hour (apply_rotation), and a
+-- stage carrying one the player ignores is not joined; the joiner falls back to the next stage (Day). High Cost is bypassed when the account owns Idol and Bring Idol is on,
+-- because she is brought instead.
+local function stageMods(levelId)
+    local ok, C = pcall(Game.loader().load_core_service, script, "SwordsmithServiceCore")
+    local c = Levels[levelId] and table.clone(Levels[levelId])
+    local out = {}
+    if ok and C and c and pcall(C.apply_rotation, c, workspace:GetServerTimeNow()) then
+        for _, m in c._levelmodifiers or {} do table.insert(out, family(m.id)) end
+    end
+    return out
+end
+local function ownsIdol()
+    local s = session()
+    local owned = s and s.profile_data and s.profile_data.collection and s.profile_data.collection.owned_units
+    for _, u in owned or {} do if tostring(u.unit_id):find("^hoshino") then return true end end
+    return false
+end
+local lastSkipLog
+local function ignoredMod(levelId) -- the first modifier of this stage that the player ignores, nil when none
+    for _, fam in stageMods(levelId) do
+        if cfg.misty.skip[fam] and not (fam == "high_cost" and cfg.misty.idol and ownsIdol()) then
+            local key = levelId .. fam .. math.floor(workspace:GetServerTimeNow() / 3600)
+            if lastSkipLog ~= key then lastSkipLog = key Core.log("joiner: not joining", levelId, "this hour: it carries the ignored modifier", fam) end
+            return fam
+        end
+    end
+end
 local function mistyWant()
     local want
     if cfg.misty.stage == "Blood Moon First" then want = { MISTY["Blood Moon"], MISTY.Night, MISTY.Day }
@@ -335,7 +372,7 @@ local function mistyWant()
         if cfg.misty.fallback and want[1] ~= MISTY.Day then table.insert(want, MISTY.Day) end
     end
     for _, lv in want do
-        if unlocked(lv) and mistyOpen(lv) then return lv end
+        if unlocked(lv) and mistyOpen(lv) and not ignoredMod(lv) then return lv end
     end
 end
 function modes.misty()
@@ -667,6 +704,20 @@ if Tabs then
     misty:AddToggle("JoinMistyLeave", { Text = "Leave for Night or Blood Moon", Tooltip = "Leaves a Day or Night match as soon as a better stage you selected (Night First, Blood Moon First, Night, Blood Moon) opens, so the joiner takes it.", Default = cfg.misty.leave, Callback = set(cfg.misty, "leave") })
     misty:AddToggle("JoinMistyIdol", { Text = "Bring Idol on High Cost", Tooltip = "The Night stages rotate their modifiers every hour. When the stage you are about to join has High Cost, an Idol you own goes into the slot below (she negates High Cost); the unit she replaced comes back on a stage without it. Does nothing if you do not own her.", Default = cfg.misty.idol, Callback = set(cfg.misty, "idol") })
     misty:AddSlider("JoinMistyIdolSlot", { Text = "Idol Slot", Tooltip = "The hotbar slot Idol takes on High Cost stages.", Default = cfg.misty.idolSlot, Min = 1, Max = 6, Rounding = 0, Callback = set(cfg.misty, "idolSlot") })
+    do -- one entry per modifier family (High Cost covers I to V), named as the game names it
+        local famLabel, labels, labelFam = {}, {}, {}
+        for id, m in Game.data("LevelModifiers") do
+            if type(m) == "table" and m.name and family(id) == id then famLabel[id] = m.name labelFam[m.name] = id table.insert(labels, m.name) end
+        end
+        table.sort(labels)
+        local skipDefault = {}
+        for f in cfg.misty.skip do if famLabel[f] then table.insert(skipDefault, famLabel[f]) end end
+        misty:AddDropdown("JoinMistySkip", { Text = "Ignore Modifiers", Tooltip = "The Night stages rotate two modifiers every hour. A stage that carries one of these is not joined (the joiner plays Day instead). High Cost covers every tier and is skipped only if you do not own Idol or Bring Idol on High Cost is off.", Values = labels, Multi = true, Default = skipDefault, Callback = function(v)
+            cfg.misty.skip = {}
+            for l, on in v do if on and labelFam[l] then cfg.misty.skip[labelFam[l]] = true end end
+            Core.save_config()
+        end })
+    end
     misty:AddToggle("JoinMistyFallback", { Text = "Play Day When Closed", Tooltip = "Joins the Day stage while the selected stage is closed or locked.", Default = cfg.misty.fallback, Callback = set(cfg.misty, "fallback") })
     misty:AddToggle("JoinMistyMM", { Text = "Use Matchmaking", Tooltip = MM_TIP, Default = cfg.misty.mm, Callback = set(cfg.misty, "mm") })
 
@@ -728,6 +779,7 @@ end
 Joiner.modes, Joiner.highest, Joiner.unlocked = modes, highest, unlocked
 -- False for a Misty Village stage the village clock has closed (the relic planner skips it).
 Joiner.mistyWant = mistyWant
+Joiner.ignoredMod = ignoredMod -- read from the executor to check the rotation and the Ignore Modifiers setting
 Joiner.highCost = highCost -- read from the executor to check the rotation
 function Joiner.open(levelId) return not (Levels[levelId] and Levels[levelId]._swordsmith) or mistyOpen(levelId) end
 return Joiner

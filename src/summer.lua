@@ -537,9 +537,12 @@ end
 if LOBBY then
     task.spawn(function()
         while alive() do
-            if cfg.shop.enable then pass("banner", summonBanner) end
-            local on = cfg.shop.enable -- sleep 20 s, but start the moment the toggle is switched on
-            for _ = 1, 80 do
+            local nap = 20 -- quarter seconds: 5 s (was 20 s, user 2026-11-22), 0.5 s while the profile is not readable yet
+            if cfg.shop.enable then
+                if ready() then pass("banner", summonBanner) else nap = 2 end
+            end
+            local on = cfg.shop.enable -- sleep, but start the moment the toggle is switched on
+            for _ = 1, nap do
                 if cfg.shop.enable and not on then break end
                 on = cfg.shop.enable
                 task.wait(0.25)

@@ -155,6 +155,11 @@ table.insert(Hub.connections, s2c:WaitForChild("game_finished").OnClientEvent:Co
     Core.log("game_finished victory:", victory, "chain:", #chain)
     if #chain == 0 then return end
     task.delay(cfg.finish_delay, function()
+        -- Misty Village Day win: the Village Shop is only open on this screen, so its purchases are made before anything replays or leaves (src/misty.lua).
+        if Hub.Misty and Hub.Misty.hold then
+            local ok, err = pcall(Hub.Misty.hold, victory)
+            if not ok then Core.log("ERROR misty hold", err) end
+        end
         -- Teleports happen from here: persist state first (OnTeleport does not fire).
         cfg.runs = (cfg.runs or 0) + 1
         Core.save_config()

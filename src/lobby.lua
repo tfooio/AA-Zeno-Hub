@@ -58,9 +58,10 @@ local function featured(banner)
 end
 
 -- A selected target is featured and its rotation was not handled yet.
+local noResult, retryAt = {}, {} -- banner -> passes in a row without a pull result; key -> os.clock() before which it is not tried again
 local function pending(key)
     local c = cfg[key]
-    if not c.enable then return nil end
+    if not c.enable or (retryAt[key] or 0) > os.clock() then return nil end
     local feat, fkey = featured(BANNER[key])
     local hit = {}
     for id in feat do if c.units[id] then hit[id] = true end end
@@ -431,7 +432,16 @@ local function targetLoop(key, hit, fkey)
         local opt = plans[key]()
         if not opt then Core.log("lobby summon", banner, "stopped: gems at the reserve or no currency") break end
         local res = pull(banner, opt)
-        if #res == 0 then Core.log("lobby summon", banner, "no result") break end
+        if #res == 0 then
+            Core.log("lobby summon", banner, "no result")
+            -- A pull that brought nothing used to mark the whole rotation as handled (rubithhh: one timeout at 23:01 and no summon since). Now it is tried again
+            -- in 10 s and only given up after three passes in a row.
+            noResult[banner] = (noResult[banner] or 0) + 1
+            if noResult[banner] < 3 then retryAt[key] = os.clock() + 10 return end
+            noResult[banner] = nil
+            break
+        end
+        noResult[banner] = nil
         report(key == "special" and "Summon (Special)" or "Summon (Legacy)", res)
         for _, u in res do
             if hit[u.unit_id] then
@@ -530,16 +540,21 @@ local function every(name, sec, enabled, fn, noProfile)
     local j = { enabled = enabled }
     if not noProfile then jobs[name] = j end
     task.spawn(function()
-        task.wait(5)
+        task.wait(1) -- was 5 s; a profile that is not readable yet is retried every half second below (user, 2026-11-22: the start delay was pointless)
         while alive() do
-            if enabled() and (noProfile or Game.profile()) then
-                j.running = true
-                local ok, err = xpcall(fn, debug.traceback)
-                j.running, j.passed = false, true
-                if not ok then Core.log("ERROR lobby", name, err) end
+            local nap = sec
+            if enabled() then
+                if noProfile or Game.profile() then
+                    j.running = true
+                    local ok, err = xpcall(fn, debug.traceback)
+                    j.running, j.passed = false, true
+                    if not ok then Core.log("ERROR lobby", name, err) end
+                else
+                    nap = 0.5 -- the profile appears a few seconds after a teleport: it used to cost the whole period (20 s for the summoner) before the next try
+                end
             end
-            local on = enabled() -- sleep sec, but run the moment the toggle is switched on
-            for _ = 1, sec * 4 do
+            local on = enabled() -- sleep nap, but run the moment the toggle is switched on
+            for _ = 1, math.ceil(nap * 4) do
                 if enabled() and not on then break end
                 on = enabled()
                 task.wait(0.25)
@@ -552,7 +567,7 @@ if LOBBY then
     every("shop", 30, function() return cfg.shop.enable end, function() shop() Core.save_config() end)
     every("gambler", 30, function() return cfg.gambler.enable end, function() gambler() Core.save_config() end)
     every("stars", 15, function() return cfg.stars.enable end, stars)
-    every("summon", 20, function() return cfg.special.enable or cfg.legacy.enable or cfg.event.enable end, summon)
+    every("summon", 5, function() return cfg.special.enable or cfg.legacy.enable or cfg.event.enable end, summon) -- 5 s between passes (was 20): a newly featured target is summoned within seconds
     every("zoom", 5, function() return cfg.zoom end, function() LP.CameraMaxZoomDistance = cfg.zoom end, true)
     if cfg.codes.enable then task.spawn(function() task.wait(8) pcall(redeemCodes) end) end
 end
