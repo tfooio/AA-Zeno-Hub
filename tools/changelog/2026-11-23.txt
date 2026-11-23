@@ -1,0 +1,23 @@
+Misty Village Update
+- Added Misty Village Joiner: Day / Night / Blood Moon, Night First (plays Night whenever the village is at night), Use Matchmaking
+- Added Leave for Night or Blood Moon (leaves a Day match the moment a better stage opens)
+- Added Ignore Modifiers for the Night stages (High Cost is ignored by default)
+- Added Bring Idol on High Cost (haven't tested)
+- Added Misty Tower Joiner (solo, or a duo with Use Matchmaking)
+Misty tab
+- Village Forge: Auto Feed, Auto Sell Swords, Auto Upgrade Forge Speed / Sword Quality with a priority
+- Defenses: Auto Equip, Auto Repair, Auto Buy (pick which ones in a picture grid), Auto Place (buffs go where your units stand, traps and shrines are optional)
+- Added Ore Priority (Shop First / Forge First): the Village Shop is bought from before the match replays or leaves
+- Added Auto Craft Evolve Materials (haven't tested)
+Lobby
+- Added Auto Accept All Quests
+- The Misty Village banner works with Auto Summon (Event)
+- Auto Summon now starts within seconds (it used to wait up to 25 s)
+- Fixed Auto Summon (Special) giving up on a banner after one empty pull
+Auto Play
+- Added Follow Teammates' Placement for every matchmade stage
+Joiner
+- Fixed Artifact Joiner joining the wrong stage (it follows this week's stages now)
+- Fixed matchmaking failing right after the lobby loads
+Webhook
+- Match results show Scarlet Ore and Dawn Coins, and the currency icons are built in (no setup)

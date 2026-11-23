@@ -1,0 +1,28 @@
+# Posts an update log to a Discord channel as an embed (title "Anime Adventures", the changelog as the body, footer "Zeno Hub * date").
+#   powershell -File tools/post_update.ps1 -File tools/changelog/2026-11-23.txt             preview: prints what would be posted, sends nothing
+#   powershell -File tools/post_update.ps1 -File tools/changelog/2026-11-23.txt -Post       sends it
+#   add  -Role <role id>  to ping a role above the embed
+# The webhook URL lives only in the DISCORD_UPDATES_WEBHOOK environment variable of this PC (setx DISCORD_UPDATES_WEBHOOK "<url>", then a new terminal). Never put it in the repo.
+# The changelog file: plain lines grouped like the Plusmate / Nousigi posts: a header line, then "- Added ..." / "- Fixed ..." lines. Discord allows 4,096 characters in an embed body.
+param([Parameter(Mandatory = $true)][string]$File, [switch]$Post, [string]$Role = "")
+$ErrorActionPreference = "Stop"
+if (-not (Test-Path $File)) { Write-Error "Missing changelog file: $File" }
+$text = ([System.IO.File]::ReadAllText((Resolve-Path $File), [System.Text.Encoding]::UTF8)).Trim()
+if ($text.Length -gt 4096) { Write-Error "The changelog is $($text.Length) characters; Discord allows 4096 in one embed." }
+$payload = @{
+    username = "Zeno Hub"
+    embeds   = @(@{ title = "Anime Adventures"; description = $text; color = 5793266; footer = @{ text = ("Zeno Hub * " + (Get-Date -Format "MM/dd/yyyy")) } })
+}
+if ($Role -match "^\d+$") { $payload.content = "<@&$Role>"; $payload.allowed_mentions = @{ roles = @($Role) } }
+elseif ($Role) { Write-Error "-Role must be the numeric role id." }
+Write-Output ("--- preview ({0} characters) ---" -f $text.Length)
+if ($payload.content) { Write-Output "(pings role $Role)" }
+Write-Output "Anime Adventures"
+Write-Output $text
+Write-Output ("Zeno Hub * " + (Get-Date -Format "MM/dd/yyyy"))
+if (-not $Post) { Write-Output "--- preview only: nothing sent. Add -Post to send. ---"; return }
+$url = $env:DISCORD_UPDATES_WEBHOOK
+if (-not $url) { Write-Error "DISCORD_UPDATES_WEBHOOK is not set. Run: setx DISCORD_UPDATES_WEBHOOK ""<webhook url>""   then open a new terminal." }
+$bytes = [System.Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Depth 6 -Compress))
+Invoke-RestMethod -Method Post -Uri $url -ContentType "application/json; charset=utf-8" -Body $bytes | Out-Null
+Write-Output "Posted."
