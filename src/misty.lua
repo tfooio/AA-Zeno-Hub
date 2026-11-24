@@ -527,13 +527,6 @@ local function ownPositions() -- where each of our units (not Defenses) stands
     end
     return out
 end
-local function centroid() -- the middle of our units: the buffs reach 24 to 44 studs
-    local pts = ownPositions()
-    if #pts == 0 then return nil end
-    local sum = Vector3.zero
-    for _, p in pts do sum += p end
-    return sum / #pts
-end
 
 local used = {} -- id -> how many were placed (spreads traps along the path)
 local nextTry = {} -- unit_uuid -> os.clock()
@@ -549,32 +542,45 @@ local function candidates(d)
     else
         -- Buff defenses (user, 2026-11-22: "if they are not in range of our units they are useless"): placed only once units stand, at the spot whose range (24 to 44
         -- studs) covers the most of them, nearest the middle of the pack on a tie. Units are packed within a few studs of each other, so the whole pack is normally covered.
+        -- The spot is searched around every unit, not around the average of all of them: one unit standing apart (Auto Play's first unit, a roaming summon) pulled the
+        -- average into empty ground and the buff reached nobody (user, 2026-11-23: "not placing the buffing traps anywhere near my units").
         local pts = ownPositions()
-        local c = centroid() or (along(lanes[li], 0.5))
-        local range = (u and u.range) or 24
+        local range = ((u and u.range) or 24) - 2
         local cand = {}
-        for k = 0, 24 do
-            local a, r = k * 2.4, 3 + (k // 8) * 3 + n
-            local p = c + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
-            local covered = 0
-            for _, q in pts do if (Vector3.new(q.X, 0, q.Z) - Vector3.new(p.X, 0, p.Z)).Magnitude <= range then covered += 1 end end
-            cand[#cand + 1] = { p = p, covered = covered, d = (p - c).Magnitude }
+        local function flat(v) return Vector3.new(v.X, 0, v.Z) end
+        for _, q in pts do
+            for k = 0, 5 do
+                for _, r in { 3, 6 } do
+                    local p = q + Vector3.new(math.cos(k * 1.047) * r, 0, math.sin(k * 1.047) * r)
+                    local covered, dsum = 0, 0
+                    for _, o in pts do
+                        local dist = (flat(o) - flat(p)).Magnitude
+                        if dist <= range then covered += 1 dsum += dist end
+                    end
+                    cand[#cand + 1] = { p = p, covered = covered, d = dsum }
+                end
+            end
         end
+        if #cand == 0 then cand[1] = { p = along(lanes[li], 0.5), covered = 0, d = 0 } end
         table.sort(cand, function(x, y) if x.covered ~= y.covered then return x.covered > y.covered end return x.d < y.d end)
+        out.covered, out.total = cand[1].covered, #pts
         for _, x in cand do out[#out + 1] = x.p end
     end
     return out
 end
 local function placeOne(d)
     local u = Game.data("Units")[d.item_id]
-    for _, p in candidates(d) do
+    local list = candidates(d)
+    -- A buff that would reach fewer than three of our units waits (re-checked every 15 s) until the lineup stands, or until wave 8.
+    if list.covered and list.covered < math.min(3, list.total) and workspace._wave_num.Value < 8 then return false end
+    for _, p in list do
         local pos = (u and u.road_unit and p) or ground(p)
         if pos then
             lastMsg = nil
             local ok, r = pcall(Game.invoke, "spawn_unit", d.unit_uuid, CFrame.new(pos))
             if ok and r == true then
                 used[d.item_id] = (used[d.item_id] or 0) + 1
-                log("placed", d.item_id, ("at (%.1f, %.1f)"):format(pos.X, pos.Z))
+                log("placed", d.item_id, ("at (%.1f, %.1f)"):format(pos.X, pos.Z), list.covered and ("covers " .. list.covered .. " of " .. list.total .. " units") or "")
                 return true
             end
             if lastMsg and lastMsgAt and os.clock() - lastMsgAt < 1 then log("refused", d.item_id, lastMsg) end
