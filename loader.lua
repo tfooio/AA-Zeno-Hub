@@ -169,6 +169,10 @@ if not ok then Hub.Core.log("ERROR party:", err) end
 ok, err = xpcall(function() Hub.Misc = Hub.require("misc") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR misc:", err) end
 
+-- After Misc: its box goes in the Misc tab.
+ok, err = xpcall(function() Hub.Anon = Hub.require("anon") end, debug.traceback)
+if not ok then Hub.Core.log("ERROR anon:", err) end
+
 ok, err = xpcall(function() Hub.Info = Hub.require("info") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR info:", err) end
 
