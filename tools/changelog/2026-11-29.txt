@@ -1,0 +1,14 @@
+Dungeon Run
+- Added Shop Preset "Loot (save coins)": always buys chest luck and loot items (Genie Lamp, Philosopher's Stone, Moon Fragment, Fishhooks), keeps 1000 coins for them and buys power items only with the rest, until depth 17 or a lost room
+- Philosopher's Stone waits until you hold at least 3 normal chests (before depth 17)
+- When two rooms offer the same things, the easier room is picked
+- Fixed shop buys failing when two were sent at once (the item was skipped for good) (haven't tested)
+- Fixed the room right after a teleport sometimes being read as the previous one (missed shop or a 25 s wait) (haven't tested)
+- Fixed the chest reward report mixing up two accounts on the same PC
+
+Misty Village
+- Auto Play stands your units inside the reach of the Misty Tower's own buff Defenses
+- Fixed the Misty Tower retrying shrines it can never place
+
+Lobby
+- Fixed a rare error when accepting quests right after joining
