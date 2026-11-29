@@ -180,7 +180,7 @@ local function claim()
     -- accept_npc_quest, Quests / QuestsEvent entries with client_requestable through request_add_unique_quest (the NPC dialogue's accept_new_quest). Read live:
     -- 5 NPC quests are open (shibuya_daily, summer2_aqua_party, summer2_nami_weather, swordsmith_lovey_hatred, swordsmith_misty_pot), none is client_requestable.
     -- The update quests (swordsmith_update_*, Village Watch) are added by the game itself and claimed by Auto Claim Quest.
-    if c.npc then
+    if c.npc and session.quest_handler and session.quest_handler.completed_unique_quest then -- not ready the first moments after a load (log 2026-11-22)
         local qh = session.quest_handler
         local now = os.time()
         for _, set in { "QuestsEvent", "Quests" } do

@@ -644,6 +644,24 @@ local function pathPoint(frac) -- point at fraction of the longest lane
     return best.samples[math.clamp(math.floor(frac * (#best.samples - 1)) + 1, 1, #best.samples)].p
 end
 
+-- The route point inside the reach of the most buff Defenses standing (Misty Tower presets), deepest inside on a tie; nil when none stands or none reaches a route point.
+local function auraPoint()
+    local buffs = Hub.Misty and Hub.Misty.auras and Hub.Misty.auras()
+    if not buffs or #buffs == 0 then return nil end
+    local best, bestScore = nil, 0
+    for _, l in lanes do
+        for i = 1, #l.samples, 2 do
+            local p, score = l.samples[i].p, 0
+            for _, b in buffs do
+                local d = (Vector3.new(p.X - b.pos.X, 0, p.Z - b.pos.Z)).Magnitude
+                if d <= b.range then score += 1000 + (b.range - d) end
+            end
+            if score > bestScore then best, bestScore = p, score end
+        end
+    end
+    return best
+end
+
 ------------------------------------------------------------------ placement ground and the game's own hitbox check
 -- Raycast ground: same rule as the game's PlacementCore.is_valid_raycast_hit (ground / hill / terrain, first hit).
 local T = workspace:WaitForChild("_terrain")
@@ -1045,7 +1063,7 @@ local function centerFor(slot, h)
     local midV = mid and Vector3.new(mid[1], mid[2], mid[3])
     if sp then return Vector3.new(sp[1], sp[2], sp[3]), true end
     if midV and cfg.kind[key] == KINDS[2] then return midV, true end
-    local c = midV or pathPoint(cfg.distance / 100)
+    local c = midV or auraPoint() or pathPoint(cfg.distance / 100)
     if not c then
         local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
         c = hrp and hrp.Position

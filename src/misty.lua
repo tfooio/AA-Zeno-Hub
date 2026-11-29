@@ -528,8 +528,25 @@ local function ownPositions() -- where each of our units (not Defenses) stands
     return out
 end
 
+-- The buff Defenses of ours standing on the field (the Misty Tower places 3 to 6 of them itself before wave 1, at spots we do not choose): Auto Play stands its units
+-- inside their reach (user, 2026-11-24: "they placed the whetstones immediately at the end of the map, nowhere near my units").
+function Misty.auras()
+    local out = {}
+    for _, u in workspace._UNITS:GetChildren() do
+        local st = u:FindFirstChild("_stats")
+        local id, owner = st and st:FindFirstChild("id"), st and st:FindFirstChild("player")
+        local def = id and DEFENSES[id.Value]
+        if def and def.aura and owner and owner.Value == LP then
+            local ud = Game.data("Units")[id.Value]
+            table.insert(out, { pos = u:GetPivot().Position, range = ((ud and ud.range) or 24) - 4 })
+        end
+    end
+    return out
+end
+
 local used = {} -- id -> how many were placed (spreads traps along the path)
 local nextTry = {} -- unit_uuid -> os.clock()
+local never = {} -- item_id -> true: the game refuses this kind here (for this match)
 local function candidates(d)
     local def, out = DEFENSES[d.item_id], {}
     local u = Game.data("Units")[d.item_id]
@@ -583,7 +600,11 @@ local function placeOne(d)
                 log("placed", d.item_id, ("at (%.1f, %.1f)"):format(pos.X, pos.Z), list.covered and ("covers " .. list.covered .. " of " .. list.total .. " units") or "")
                 return true
             end
-            if lastMsg and lastMsgAt and os.clock() - lastMsgAt < 1 then log("refused", d.item_id, lastMsg) end
+            if lastMsg and lastMsgAt and os.clock() - lastMsgAt < 1 then
+                log("refused", d.item_id, lastMsg)
+                -- "Shrines can't be placed in the Misty Tower!": no spot will do, stop for this match (it was retried 13 times every 15 s)
+                if lastMsg:find("can't be placed in") then never[d.item_id] = true return false end
+            end
             task.wait(0.3)
         end
     end
@@ -602,7 +623,7 @@ task.spawn(function()
                 local allowed = night and cfg.placeShrines or TRAPS[d.item_id] and cfg.placeTraps or not night and not TRAPS[d.item_id]
                 -- A buff (aura) Defense needs units to cover: wait for three of ours to stand, or wave 4 (a short lineup), before it goes down.
                 if allowed and not night and not TRAPS[d.item_id] and DEFENSES[d.item_id].aura and #ownPositions() < 3 and workspace._wave_num.Value < 4 then allowed = false end
-                if allowed and not d.placed and (d.d or 1) > 0 and (not night or LD._night) and (nextTry[d.unit_uuid] or 0) < os.clock() then table.insert(list, d) end
+                if allowed and not never[d.item_id] and not d.placed and (d.d or 1) > 0 and (not night or LD._night) and (nextTry[d.unit_uuid] or 0) < os.clock() then table.insert(list, d) end
             end
             table.sort(list, function(a, b) return (RANK[a.item_id] or 99) < (RANK[b.item_id] or 99) end)
             for _, d in list do

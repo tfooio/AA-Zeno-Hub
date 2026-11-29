@@ -39,7 +39,10 @@ local PRESETS = {
     { name = "Economy (unit cost)", focus = { "gold_mask", "gold_shroom", "gold_branch" }, ignore = { "axe", "axe_legendary" }, note = "Placement/upgrade cost cuts first (Mask of Riches -50%, Golden Mushroom -30%, Golden Branch -15%)." },
     { name = "Control (slow enemies)", focus = { "frost_axe", "icebane" }, ignore = { "axe", "axe_legendary" }, note = "Enemy slows first (Glacial Axe -30%, Ice Dagger -20%)." },
     { name = "Rewards (chest luck)", focus = { "genie_lamp", "hook2", "hook", "moon_fragment", "philospher_stone", "chest_mock_item" }, ignore = { "axe", "axe_legendary" }, note = "Chest luck and chest items first (Genie Lamp, Golden Fishhook, Fishhook, Shimmering Moon Fragment, Philosopher's Stone, Treasure Chest). Shop only: Auto Accept Shrine is a separate toggle." },
+    { name = "Loot (save coins)", loot = true, focus = { "genie_lamp", "philospher_stone", "moon_fragment", "hook2", "hook", "chest_mock_item" }, ignore = { "axe", "axe_legendary" }, note = "Loot items always. Power items only with coins above 1000 (kept for a Genie Lamp, Philosopher's Stone or Moon Fragment), until depth 17 or a lost match." },
 }
+local LOOT = set(PRESETS[#PRESETS].focus)
+local LOOT_RESERVE, LOOT_LATE = 1000, 17 -- coins kept for a legendary loot item; from this depth on (or after a loss) coins are spent on power too
 local PRESET_NAMES = {}
 for _, p in PRESETS do table.insert(PRESET_NAMES, p.name) end
 
@@ -163,16 +166,24 @@ local function buyRank()
 end
 
 local function shop()
-    local rank, bought = buyRank(), {}
+    local rank, bought, fails = buyRank(), {}, {}
     for _ = 1, 15 do
         local d = data()
         local cur = d and d.current_shops and d.current_shops[1]
         if not cur or cur._t ~= core().TYPES.SHOP then return end
         local mult = math.max(0, core().sum_item_values(d, "shop_prices") + 1)
         local money, best, bi, br = d._resources.money, nil, nil, nil
+        local loot = cfg.preset == PRESETS[#PRESETS].name
+        local late = depth() >= LOOT_LATE or cfg.run_lost
+        local function wanted(id, price)
+            if not loot then return true end
+            -- the Stone converts only the chests held now: with fewer than 3 normal ones it is worth more later
+            if id == "philospher_stone" then return late or (d._resources.treasure or 0) >= 3 end
+            return LOOT[id] or late or money - price >= LOOT_RESERVE
+        end
         for i, it in cur.data do
             local item = core().ITEMS[it.id]
-            if item and rank[it.id] and not bought[it.id] and math.ceil(item.cost * mult) <= money and (not br or rank[it.id] < br) then
+            if item and rank[it.id] and not bought[it.id] and math.ceil(item.cost * mult) <= money and wanted(it.id, math.ceil(item.cost * mult)) and (not br or rank[it.id] < br) then
                 best, bi, br = it.id, i, rank[it.id]
             end
         end
@@ -185,9 +196,14 @@ local function shop()
         for _, it in d._items or {} do if it.id == "philospher_stone" then stone = false end end
         if saving and stone and (not br or rank[best] ~= rank.philospher_stone) then Core.log("dungeon buy: saving coins for philospher_stone", "money", money) break end
         if not best then break end
-        bought[best] = true
         Core.log("dungeon buy", best, "slot", bi, "money", money)
-        call("dungeon_buy_shop", bi)
+        -- A buy sent in the same second as the previous one was refused 24 times in 140 (logs 2026-10-25..11-29), and the item was never tried again.
+        if call("dungeon_buy_shop", bi) then bought[best] = true task.wait(0.5)
+        else
+            fails[best] = (fails[best] or 0) + 1
+            if fails[best] >= 3 then bought[best] = true end
+            task.wait(1)
+        end
     end
     call("dungeon_continue_shop")
 end
@@ -317,7 +333,7 @@ local function pick(d)
     local sel = d.selected_next and d.selected_next.choice_str
     local rank, worst = {}, #cfg.rooms + 1
     for i, ty in cfg.rooms do if ty then rank[ty] = i end end
-    local best, bk, bn, bs
+    local best, bk, bn, bs, bsc
     local seen = {}
     for c = 1, 3 do
         local room = d.next and d.next[tostring(c)]
@@ -330,8 +346,10 @@ local function pick(d)
                     if tostring(ty) ~= "0" then good += 1 end
                 end
             end
-            table.insert(seen, ("%d: %s (depth %s)"):format(c, #names > 0 and table.concat(names, "+") or "plain", tostring(room._d)))
-            if not best or top < bk or (top == bk and (good > bn or (good == bn and sum < bs))) then best, bk, bn, bs = tostring(c), top, good, sum end
+            -- same flags: the easier room (rooms of one depth differ, read live at depth 10: difficulty 1.89 and 2.17)
+            local scale = room._l and room._l._lobby_difficulty_scale or 0
+            table.insert(seen, ("%d: %s (depth %s, x%.2f)"):format(c, #names > 0 and table.concat(names, "+") or "plain", tostring(room._d), scale))
+            if not best or top < bk or (top == bk and (good > bn or (good == bn and (sum < bs or (sum == bs and scale < bsc))))) then best, bk, bn, bs, bsc = tostring(c), top, good, sum, scale end
         end
     end
     local desc = table.concat(seen, " | ")
@@ -376,6 +394,7 @@ function Dungeon.next_room(noStart)
             if noStart then return nil, "run finished" end
             if not cfg.start then return nil, "not started" end
             if not call("dungeon_start") then backoff = os.clock() + 15 return nil, "start refused" end
+            cfg.run_lost = nil
         else
             local c, desc = pick(d)
             if not c then return nil, "no rooms" end
@@ -431,8 +450,10 @@ if isDungeon then
     local function roomExpect()
         if expect ~= nil then return expect end
         local d0 = data()
-        local room = d0 and d0.next and d0.next[tostring(Game.loader().LevelData._dungeon.choice_str)]
-        if not room then return nil end
+        local ldd = Game.loader().LevelData._dungeon
+        local room = d0 and d0.next and d0.next[tostring(ldd.choice_str)]
+        -- right after the teleport `next` can still hold the previous depth (log 2026-11-29: a Shop+Hoard room read as "no shop")
+        if not room or (room._d and ldd.depth and room._d ~= ldd.depth) then return nil end
         expect = false
         for _, ty in { "1", "5", "6", "7" } do if has(room._t, ty) then expect = true end end
         return expect
@@ -442,6 +463,7 @@ if isDungeon then
     table.insert(Hub.connections, s2c:WaitForChild("game_finished").OnClientEvent:Connect(function(result)
         if not cfg.enable then return end
         local victory = type(result) == "table" and result.victory
+        if type(result) == "table" and result.victory == false then cfg.run_lost = true Core.save_config() end -- Loot preset: buy power items from now on
         task.wait((Core.config.auto and Core.config.auto.finish_delay) or 3)
         local t, e = os.clock(), roomExpect()
         -- unknown room = wait a little; a known shop/shrine/chest room = wait for the server to hand it over
@@ -522,7 +544,8 @@ if Hub.mode == "lobby" then
         local snap = { items = {}, gems = pd.gem_amount, gold = pd.gold_amount, units = 0 }
         for id, n in pd.inventory.normal_items do if type(n) == "number" then snap.items[id] = n end end
         for _ in pd.collection and pd.collection.owned_units or {} do snap.units += 1 end
-        local path = Core.paths.data .. "/dungeon_inv.json"
+        -- one snapshot per account: a shared file diffed one account's inventory against the other's (2026-11-22 records: "ace_shard +1418")
+        local path = Core.paths.data .. "/dungeon_inv_" .. game:GetService("Players").LocalPlayer.Name .. ".json"
         local HS = game:GetService("HttpService")
         local ok, prev = pcall(function() return isfile(path) and HS:JSONDecode(readfile(path)) end)
         local pend = cfg.pending_chests
@@ -683,5 +706,5 @@ if Tabs then
     end
 end
 
-Dungeon.cfg, Dungeon.data = cfg, data
+Dungeon.cfg, Dungeon.data, Dungeon.pick = cfg, data, pick
 return Dungeon
