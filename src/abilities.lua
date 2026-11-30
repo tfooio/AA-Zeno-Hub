@@ -16,13 +16,14 @@ local Abilities = {}
 local function alive() return env.ZenoHub == Hub end
 
 -- The units a smart rule is built for, in dropdown order, and the rule each uses.
-local SMART_ORDER = { "erwin", "wendy", "leafa_evolved", "kisuke_evolved", "homura_evolved", "rukia_bankai_evolved", "megumin_evolved" }
+local SMART_ORDER = { "erwin", "wendy", "leafa_evolved", "kisuke_evolved", "homura_evolved", "rukia_bankai_evolved", "megumin_evolved", "femto_egg" }
 local SMART = { erwin = "Buff chain", wendy = "Buff chain", leafa_evolved = "Buff chain", kisuke_evolved = "Buff cover", homura_evolved = "Rotation (spaced)",
-    rukia_bankai_evolved = "Meter rotation", megumin_evolved = "Nuke at spot" }
+    rukia_bankai_evolved = "Meter rotation", megumin_evolved = "Nuke at spot", femto_egg = "Sacrifice" }
 -- First load of this option: select all of them, which is what the old single toggle did for these units.
 if cfg.smart_units == nil then
     cfg.smart_units = {}
     for _, id in SMART_ORDER do cfg.smart_units[id] = true end
+    cfg.smart_units.femto_egg = nil -- the sacrifice destroys units: only on when the player turns it on (or Takedown Farm does)
 end
 -- Units tab (docs/features/units-tab.md): Smart is one toggle per unit now, the global toggle is gone. A unit was only cast when both were on, so
 -- once (cfg.smart_v2) a unit stays on only if the old global toggle was on; cfg.smart is then always on.
@@ -38,7 +39,7 @@ if not cfg.nuke_v1 then
 end
 -- Summer Hunt started by Auto Summer Hunt: its own settings (src/summer.lua), the saved ones are not read or written.
 do
-    local ok, ov = pcall(function() return Hub.Summer and Hub.Summer.pilotAbility(SMART_ORDER) end)
+    local ok, ov = pcall(function() return (Hub.Takedown and Hub.Takedown.pilotAbility(SMART_ORDER)) or (Hub.Summer and Hub.Summer.pilotAbility(SMART_ORDER)) end)
     if ok and ov then
         ov.gap = cfg.gap
         cfg = ov
@@ -508,9 +509,121 @@ local function runNuke()
     end
 end
 
+-- Griffin (Ascension) "Sacrifice" (user, 2026-11-29): his ability sacrifices every unit in his range, and he turns into his buff form when those
+-- units cost 100k yen or more. The sacrifice is the buff unit on the hotbar (Erwin, Wendy, Elfy): the copies standing in his range are upgraded
+-- to the cheapest spread that lands just over 100k, then he casts, only when no other hotbar unit is in his range (it would be lost too).
+-- Spread at data prices, Erwin x6: 6 6 6 5 5 3 = 100,150; with Idol's -20% upgrade discount: all six at max = 105,450. UNVERIFIED live: the cast
+-- (no argument assumed) and whether total_spent holds the discounted price.
+local GRIFFIN, SAC_YEN = "femto_egg", 100000
+local SAC_IDS = { erwin = true, wendy = true, leafa_evolved = true, leafa = true }
+local function spentAt(def, lvl, scale, upMul)
+    local c = 0
+    for i = 1, lvl do c += def.upgrade[i].cost end
+    return (def.cost + c * (upMul or 1)) * scale
+end
+-- Levels per copy (highest first) with the smallest total >= 100k; nil when out of reach. upMul = upgrade price factor (Idol), placements are not discounted.
+function Abilities.spread(def, scale, maxCopies, upMul)
+    local best, bestSum
+    local function walk(levels, from, sum)
+        if sum >= SAC_YEN then
+            if not bestSum or sum < bestSum then best, bestSum = table.clone(levels), sum end
+            return
+        end
+        if #levels == maxCopies then return end
+        for l = from, 0, -1 do
+            table.insert(levels, l)
+            walk(levels, l, sum + spentAt(def, l, scale, upMul))
+            table.remove(levels)
+        end
+    end
+    walk({}, #def.upgrade, 0)
+    return best, bestSum
+end
+local function allMine()
+    local out = {}
+    for _, m in workspace._UNITS:GetChildren() do
+        local st = m:FindFirstChild("_stats")
+        local p = st and st:FindFirstChild("player")
+        if p and p.Value == LP and st:FindFirstChild("id") then table.insert(out, m) end
+    end
+    return out
+end
+local function upgradeFactor(units) -- Idol's discount at her current level (her aura's upgrade_cost_buff), 1 without her
+    local f = 1
+    for _, m in units do
+        local id = m._stats.id.Value
+        if tostring(id):find("^hoshino") and defs[id] then
+            local l = m._stats.upgrade.Value
+            local aura = l > 0 and defs[id].upgrade[l].aura_buff or defs[id].aura_buff
+            for _, b in aura and aura.buffs or {} do if b.name == "upgrade_cost_buff" then f = 1 + (b.params.cost_add or 0) end end
+        end
+    end
+    return f
+end
+local sacPlan, sacAt, sacHeld = nil, 0, false
+-- a seamless replay starts a new round in the same match: Griffin is placed and sacrificed again
+task.spawn(function()
+    local fin = workspace:WaitForChild("_DATA", 30)
+    fin = fin and fin:WaitForChild("GameFinished", 10)
+    if fin then table.insert(Hub.connections, fin.Changed:Connect(function(v) if not v then Abilities.sacrificed, sacPlan, sacHeld = nil, nil, false end end)) end
+end)
+local function runSacrifice()
+    if os.clock() - sacAt < 1 then return end
+    sacAt = os.clock()
+    local units = allMine()
+    local g
+    for _, m in units do if m._stats.id.Value == GRIFFIN then g = m break end end
+    if not g then return end
+    local range, gp = g._stats.range.Value, g:GetPivot().Position
+    local near, spent, foreign = {}, 0, false
+    for _, m in units do
+        if m ~= g and (m:GetPivot().Position - gp).Magnitude <= range then
+            local id = m._stats.id.Value
+            spent += m._stats.total_spent.Value
+            -- units the buffers summon (Erwin's aot_generic soldiers) are not on the hotbar and cost nothing: they do not hold the sacrifice
+            if SAC_IDS[id] and hotbarIds[id] then table.insert(near, m) elseif hotbarIds[id] then foreign = true end
+        end
+    end
+    if spent >= SAC_YEN then
+        if foreign then
+            if not sacHeld then Core.log("ability griffin: a unit that is not the buffer is in his range, sacrifice held") sacHeld = true end
+            return
+        end
+        Core.log(("ability griffin: sacrifice, %d yen in range (%d units)"):format(spent, #near))
+        pcall(Game.invoke, "use_active_attack", g)
+        Abilities.sacrificed = true -- read by Takedown Farm: the Erwins vanish a moment before his new model appears (one was re-placed at his spot, live)
+        sacAt = os.clock() + 2
+        return
+    end
+    if #near == 0 then return end
+    if not sacPlan then
+        local scale = 1
+        pcall(function() scale = workspace._DATA.LevelModifiers.player_cost_scale.Value end)
+        local total
+        sacPlan, total = Abilities.spread(defs[near[1]._stats.id.Value], scale, 6, upgradeFactor(units))
+        if sacPlan then Core.log("ability griffin: buffer levels", table.concat(sacPlan, " "), "=", math.floor(total), "yen") end
+    end
+    -- the copies already highest get the highest planned levels; past the plan (prices off) the lowest copy goes up one
+    table.sort(near, function(a, b) return a._stats.upgrade.Value > b._stats.upgrade.Value end)
+    local pick
+    for i, m in near do
+        if sacPlan and sacPlan[i] and m._stats.upgrade.Value < sacPlan[i] then pick = m break end
+    end
+    if not pick and #near >= 6 then
+        for i = #near, 1, -1 do
+            if near[i]._stats.upgrade.Value < near[i]._stats.max_upgrade.Value then pick = near[i] break end
+        end
+    end
+    if pick then pcall(Game.invoke, "upgrade_unit_ingame", pick) end -- refused for money costs nothing: tried again next second
+end
+
 -- One pass over our units. The whole pass is protected: an error outside the per-unit pcall used to end
 -- this loop for the rest of the match with nothing logged (Elfy never cast, 2026-10-25).
 local function pass()
+    if smartOn(GRIFFIN) then -- own scan: the sacrifice reads every unit in his range, not only ones with an ability
+        local ok, err = pcall(runSacrifice)
+        if not ok then Core.log("ERROR ability griffin", err) end
+    end
     if smartOn(NUKE_ID) then -- own scan: mine() only lists units whose active_attack stat is set, which is unknown for her
         local ok, err = pcall(runNuke)
         if not ok then Core.log("ERROR ability nuke", err) end
@@ -524,6 +637,7 @@ local function pass()
     for id, units in byId do
         local ok, err = pcall(function()
             if id == NUKE_ID then return end -- only the nuke rule casts her: a cast without a spot is refused
+            if id == GRIFFIN then return end -- only the Sacrifice rule casts him: a cast throws away whatever stands in his range
             if smartOn(id) then
                 local rule = SMART[id]
                 if rule == "Buff chain" then runChain(id, units)

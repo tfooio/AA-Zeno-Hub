@@ -39,16 +39,15 @@ local function refresh()
         if u then
             local d = defs[u.unit_id]
             local name = d and d.name or u.unit_id
-            local total = u.total_takedowns or 0
+            -- The profile total only moves when a round ends (seen 2026-11-29), so this round's takedowns are added into one number (user).
+            local total = (u.total_takedowns or 0) + (Hub.mode == "match" and matchTakedowns(u.unit_id) or 0)
             local ev = d and d.evolve and (u.shiny and d.evolve.shiny or d.evolve.normal)
             local need = ev and ev._takedown_requirement
-            local live = Hub.mode == "match" and matchTakedowns(u.unit_id) or 0
-            local extra = live > 0 and (" | this match +%d"):format(live) or ""
             if need and total >= need and Hub.Webhook then Hub.Webhook.evolveReady(u.uuid, name, total, need) end
             if need then
-                text = ("%d: %s: %d / %d (%d left)%s"):format(slot, name, total, need, math.max(need - total, 0), extra)
+                text = ("%d: %s: %d / %d (%d left)"):format(slot, name, total, need, math.max(need - total, 0))
             else
-                text = ("%d: %s: %d takedowns (no takedown evolve)%s"):format(slot, name, total, extra)
+                text = ("%d: %s: %d takedowns (no takedown evolve)"):format(slot, name, total)
             end
         end
         rows[slot]:SetText(text)

@@ -510,7 +510,7 @@ do
     -- pilot = the Hunt's own settings (a copy, nothing saved). lanePilot = the saved settings themselves, read and written through a proxy that only
     -- answers Distance Percentage from the lanes on a multi-lane map (in-match toggles used to land on a copy and were gone next match).
     local ok, ov, hunt = pcall(function()
-        local p = Hub.Summer and Hub.Summer.pilot(defaults, METHODS)
+        local p = (Hub.Takedown and Hub.Takedown.pilot(defaults, METHODS)) or (Hub.Summer and Hub.Summer.pilot(defaults, METHODS))
         if p then return p, true end
         return Hub.Summer and Hub.Summer.lanePilot(cfg), false
     end)
@@ -605,6 +605,7 @@ end
 ------------------------------------------------------------------ path
 -- Enemy lanes: _BASES.pve.LANES.<n> holds parts spawn, 1..k, final. Resampled every STEP studs; prog = 0 at the spawn, 1 at the base.
 local lanes = {}
+function AutoPlay.lanes() return lanes end -- src/takedown.lua places its unit from the lane start
 local function loadLanes()
     local out = {}
     local root = workspace:FindFirstChild("_BASES") and workspace._BASES:FindFirstChild("pve")

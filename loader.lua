@@ -135,6 +135,10 @@ if not ok then Hub.Core.log("ERROR skins:", err) end
 ok, err = xpcall(function() Hub.Summer = Hub.require("summer") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR summer:", err) end
 
+-- Before Abilities and AutoPlay: they ask Hub.Takedown for its farm settings while they load.
+ok, err = xpcall(function() Hub.Takedown = Hub.require("takedown") end, debug.traceback)
+if not ok then Hub.Core.log("ERROR takedown:", err) end
+
 ok, err = xpcall(function() Hub.Gameplay = Hub.require("gameplay") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR gameplay:", err) end
 
@@ -170,6 +174,9 @@ ok, err = xpcall(function() Hub.Misc = Hub.require("misc") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR misc:", err) end
 
 -- After Misc: its box goes in the Misc tab.
+ok, err = xpcall(function() Hub.Badges = Hub.require("unitbadges") end, debug.traceback)
+if not ok then Hub.Core.log("ERROR unitbadges:", err) end
+
 ok, err = xpcall(function() Hub.Anon = Hub.require("anon") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR anon:", err) end
 

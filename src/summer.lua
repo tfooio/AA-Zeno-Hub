@@ -313,7 +313,7 @@ function Summer.apply(t, label)
     for slot = 1, 6 do
         local id = t[slot]
         if id and id ~= "" then
-            want[slot] = best(id, owned, taken)
+            want[slot] = owned[id] and id or best(id, owned, taken) -- a uuid picks that exact copy (src/takedown.lua)
             if want[slot] then taken[want[slot]] = true else Core.log("summer: no copy of", id, "for slot", slot) end
         end
     end
@@ -332,6 +332,12 @@ function Summer.apply(t, label)
         local cur = at(slot)
         if cur and cur ~= uuid then out[cur] = true end
         if owned[uuid].equipped_slot and tostring(owned[uuid].equipped_slot) ~= tostring(slot) then out[uuid] = true end
+    end
+    if t.clear then -- empty slots are emptied too (src/takedown.lua: a unit we do not own leaves its slot empty)
+        for slot = 1, 6 do
+            local cur = not want[slot] and at(slot)
+            if cur then out[cur] = true end
+        end
     end
     for uuid in out do
         step(function() call("unequip_unit", uuid) end, function() return not owned[uuid].equipped_slot end)

@@ -36,7 +36,7 @@ if Tabs then
     local skip = Tabs.Game:AddLeftGroupbox("Auto Skip Wave", "fast-forward")
     skip:AddToggle("AutoWaveSkip", { Text = "Auto Skip Wave", Tooltip = "Turns on the game's own Auto Skip Wave setting and votes skip.", Default = cfg.wave_skip, Callback = set("wave_skip") })
     skip:AddSlider("AutoSkipStop", { Text = "Stop Skip at Wave", Tooltip = "Turn Auto Skip off from this wave on. 0 = never stop. Only in the stage types below.", Default = cfg.skip_stop, Min = 0, Max = 100, Rounding = 0, Callback = set("skip_stop") })
-    skip:AddDropdown("AutoSkipTypes", { Text = "Select Stage Type", Tooltip = "Where Stop Skip at Wave applies; other types keep skipping.", Values = Game.STAGE_TYPES, Multi = true, Default = Core.keys(cfg.skip_types), Callback = set("skip_types") })
+    skip:AddDropdown("AutoSkipTypes", { Text = "Select Stage Type", Tooltip = "Where Stop Skip at Wave applies; other types keep skipping.", Values = (function() local v = table.clone(Game.STAGE_TYPES) table.insert(v, "Tournament") return v end)(), Multi = true, Default = Core.keys(cfg.skip_types), Callback = set("skip_types") })
     local fin = Tabs.Game:AddRightGroupbox("Game Finished", "flag")
     fin:AddLabel("First available of Next, Replay, Lobby. A Dungeon run, Relic Farm, Summer Hunt or banner teleport can override it.", true)
     fin:AddToggle("AutoNext", { Text = "Auto Next", Default = cfg.next, Callback = set("next") })
@@ -114,6 +114,11 @@ function Match.finish_chain(victory)
     if Hub.Party and Hub.Party.following() then return {} end
     -- Relic Farm: a farm run ends in the lobby, where the inventory is read and the next stage chosen.
     if Hub.Relics and Hub.Relics.want_lobby() then return { { "teleport_back_to_lobby" } } end
+    -- Takedown Farm: lobby once the unit is done (the next unit needs another team), else replay the infinite stage.
+    if Hub.Takedown and Hub.Takedown.piloting() then
+        if Hub.Takedown.goalMet() then return { { "teleport_back_to_lobby" } } end
+        return { { "set_game_finished_vote", "replay" }, { "teleport_back_to_lobby" } }
+    end
     -- Summer Hunt: the hour changed, so the next weather may need another team (src/summer.lua).
     if Hub.Summer and Hub.Summer.want_lobby() then return { { "teleport_back_to_lobby" } } end
     local chain = {}
@@ -182,26 +187,49 @@ end))
 -- Auto Skip: the game's own setting does the voting (it kept voting with our votes off), so the stop wave
 -- turns that setting off for the rest of the match; it is turned back on at the next match load.
 local stageType = Game.stage(Game.loader().LevelData)
+if cfg.skip_stop > 0 then -- one line per match, so a stop that never fires can be traced (user, 2026-11-29: tournaments)
+    Core.log("auto skip stop: type", stageType, "ticked", tostring(cfg.skip_types[stageType] == true), "tournament", tostring(Game.loader().LevelData._tournament ~= nil),
+        "ticked", tostring(cfg.skip_types.Tournament == true), "stop wave", cfg.skip_stop, "auto skip on", tostring(cfg.wave_skip))
+end
 local function skipStopped()
-    return cfg.skip_stop > 0 and stageType and cfg.skip_types[stageType] and workspace._wave_num.Value >= cfg.skip_stop
+    -- Tournament (user, 2026-11-29): the game flags it with LevelData._tournament; Game.stage keeps its world's type, so macros and Auto Play
+    -- settings saved for those stages still match, and the tick is checked here on its own.
+    local typed = stageType and cfg.skip_types[stageType] or (cfg.skip_types.Tournament and Game.loader().LevelData._tournament ~= nil)
+    return cfg.skip_stop > 0 and typed and workspace._wave_num.Value >= cfg.skip_stop
 end
 -- The profile is not readable in a match, so remember what this match already sent.
 local sentSkip
+local muted = {} -- skip vote handlers turned off by the stop (fallback below); back on when skipping starts again or the hub unloads
+local function unmute() for _, c in muted do pcall(c.Enable, c) end table.clear(muted) end
+table.insert(Hub.connections, { Disconnect = unmute })
 local function setGameSkip(on)
     if sentSkip == on then return end
     sentSkip = on
+    if on then unmute() end
     -- Right after the match loads the server has no profile yet and errors; retry for up to 30 s.
     for _ = 1, 15 do
         if not alive() or sentSkip ~= on then return end
         if pcall(Game.invoke, "toggle_setting", "autoskip_waves", on) then
-            return Core.log("auto skip setting", on, "wave", workspace._wave_num.Value)
+            Core.log("auto skip setting", on, "wave", workspace._wave_num.Value)
+            if not on then task.delay(3, function()
+                -- the game votes by itself while LocalPlayer._settings.autoskip_waves is on (its start_vote_wave_skip handler); if the setting did not
+                -- turn off (user: in a tournament it kept skipping), mute that handler for the rest of the match
+                local st = LP:FindFirstChild("_settings") and LP._settings:FindFirstChild("autoskip_waves")
+                if alive() and sentSkip == false and st and st.Value and getconnections then
+                    -- ours goes quiet too: it only votes while not stopped anyway
+                    local ok, cs = pcall(getconnections, s2c.start_vote_wave_skip.OnClientEvent)
+                    for _, c in ok and cs or {} do if pcall(c.Disable, c) then table.insert(muted, c) end end
+                    Core.log("auto skip: setting still on after the stop, skip votes muted (" .. #muted .. " handlers)")
+                end
+            end) end
+            return
         end
         task.wait(2)
     end
     Core.log("ERROR auto skip setting not accepted", on)
 end
 -- Auto Summer Hunt is one click (user, 2026-11-03): inside its Hunt the votes below run whatever the Game tab toggles say.
-local function forced() return Hub.Summer ~= nil and Hub.Summer.piloting() end
+local function forced() return (Hub.Summer ~= nil and Hub.Summer.piloting()) or (Hub.Takedown ~= nil and Hub.Takedown.piloting()) end
 local function skipOn() return cfg.wave_skip or forced() end
 if cfg.wave_skip and not skipStopped() then task.spawn(setGameSkip, true) end
 task.delay(3, function() -- Hub.Summer loads after this module

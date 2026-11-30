@@ -19,6 +19,7 @@ local defaults = {
     mansion = { enable = false, hard = false },
     portal = { enable = false, portals = {} },
     relics = { enable = false },
+    takedown = { enable = false }, -- src/takedown.lua owns the rest of this table
     misty = { enable = false, stage = "Night First", fallback = true, leave = true },
     tower = { enable = false, floor = 0 },
     team = {},-- mode key -> team slot "1".."6" loaded before that joiner starts (Team Equipper)
@@ -317,6 +318,11 @@ function modes.dungeon()
 end
 
 -- Relic Farm (src/relics.lua): crafts what is complete, then returns the stage that drops the missing ingredient.
+-- Takedown Farm (src/takedown.lua): equips the farm team and returns the infinite stage.
+function modes.takedown()
+    if not Hub.Takedown then return nil, "no takedown module" end
+    return Hub.Takedown.plan()
+end
 function modes.relics()
     if not Hub.Relics then return nil, "no relics module" end
     return Hub.Relics.plan()
@@ -397,8 +403,8 @@ function modes.tower()
 end
 
 -- UI name -> mode key; cfg.order is the user's priority (first = tried first).
-local MODES = { World = "world", Legend = "legend", Raid = "raid", ["Infinity Mansion"] = "mansion", Artifact = "artifact", Challenge = "challenge", ["Daily Challenge"] = "daily", Portal = "portal", ["Dungeon Run"] = "dungeon", ["Relic Farm"] = "relics", ["Misty Village"] = "misty", ["Misty Tower"] = "tower" }
-local MODE_NAMES = { "World", "Legend", "Raid", "Artifact", "Infinity Mansion", "Challenge", "Daily Challenge", "Portal", "Dungeon Run", "Relic Farm", "Misty Village", "Misty Tower" }
+local MODES = { World = "world", Legend = "legend", Raid = "raid", ["Infinity Mansion"] = "mansion", Artifact = "artifact", Challenge = "challenge", ["Daily Challenge"] = "daily", Portal = "portal", ["Dungeon Run"] = "dungeon", ["Relic Farm"] = "relics", ["Takedown Farm"] = "takedown", ["Misty Village"] = "misty", ["Misty Tower"] = "tower" }
+local MODE_NAMES = { "World", "Legend", "Raid", "Artifact", "Infinity Mansion", "Challenge", "Daily Challenge", "Portal", "Dungeon Run", "Relic Farm", "Misty Village", "Misty Tower", "Takedown Farm" }
 -- A mode missing from the saved order (new mode, or a cleared slot) goes to the end, so it still runs.
 for _, n in MODE_NAMES do
     if not table.find(cfg.order, n) then
@@ -645,7 +651,7 @@ if Tabs then
     setting:AddSlider("JoinCooldown", { Text = "Joiner Cooldown (second)", Tooltip = "Wait in the lobby before joining.", Default = cfg.cooldown, Min = 0, Max = 60, Rounding = 0, Callback = set(cfg, "cooldown") })
     setting:AddLabel("Priority: when several joiners are on, the first available one in this order is joined. Use the arrows to move a mode.", true)
     local MODE_ICONS = { World = "globe", Legend = "crown", Raid = "swords", ["Infinity Mansion"] = "castle", Artifact = "gem", Challenge = "trophy", ["Daily Challenge"] = "calendar-check",
-        Portal = "orbit", ["Dungeon Run"] = "skull", ["Relic Farm"] = "gem", ["Misty Village"] = "moon", ["Misty Tower"] = "tower-control" }
+        Portal = "orbit", ["Dungeon Run"] = "skull", ["Relic Farm"] = "gem", ["Takedown Farm"] = "swords", ["Misty Village"] = "moon", ["Misty Tower"] = "tower-control" }
     local items = {}
     for _, n in MODE_NAMES do items[#items + 1] = { key = n, text = n, icon = MODE_ICONS[n] } end
     Hub.UIKit.rankList(Hub.UI.Library, setting, "JoinPriorityList", {
