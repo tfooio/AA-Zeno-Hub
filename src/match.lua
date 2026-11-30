@@ -187,14 +187,16 @@ end))
 -- Auto Skip: the game's own setting does the voting (it kept voting with our votes off), so the stop wave
 -- turns that setting off for the rest of the match; it is turned back on at the next match load.
 local stageType = Game.stage(Game.loader().LevelData)
+-- LevelData can still be nil right after a teleport (a dungeon room: the module crashed here and vote start, skip and the finish chain never ran)
+local function tournament() local ld = Game.loader().LevelData return ld ~= nil and ld._tournament ~= nil end
 if cfg.skip_stop > 0 then -- one line per match, so a stop that never fires can be traced (user, 2026-11-29: tournaments)
-    Core.log("auto skip stop: type", stageType, "ticked", tostring(cfg.skip_types[stageType] == true), "tournament", tostring(Game.loader().LevelData._tournament ~= nil),
+    Core.log("auto skip stop: type", stageType, "ticked", tostring(cfg.skip_types[stageType] == true), "tournament", tostring(tournament()),
         "ticked", tostring(cfg.skip_types.Tournament == true), "stop wave", cfg.skip_stop, "auto skip on", tostring(cfg.wave_skip))
 end
 local function skipStopped()
     -- Tournament (user, 2026-11-29): the game flags it with LevelData._tournament; Game.stage keeps its world's type, so macros and Auto Play
     -- settings saved for those stages still match, and the tick is checked here on its own.
-    local typed = stageType and cfg.skip_types[stageType] or (cfg.skip_types.Tournament and Game.loader().LevelData._tournament ~= nil)
+    local typed = stageType and cfg.skip_types[stageType] or (cfg.skip_types.Tournament and tournament())
     return cfg.skip_stop > 0 and typed and workspace._wave_num.Value >= cfg.skip_stop
 end
 -- The profile is not readable in a match, so remember what this match already sent.
