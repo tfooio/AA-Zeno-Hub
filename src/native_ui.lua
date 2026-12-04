@@ -59,6 +59,26 @@ local function strip(o, names) for _, n in names do local c = o:FindFirstChild(n
 local function outline(l, th) return new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = th or 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }, l) end
 local function gradient(o, a, b, rot) return new("UIGradient", { Color = ColorSequence.new(a, b), Rotation = rot or 90 }, o) end
 
+-- The game's own spring (also used for the window slide); without it the buttons simply tween.
+local okS, Spring = pcall(function() return require(game:GetService("ReplicatedStorage").imported.SpringModule) end)
+if not okS then Spring = nil end
+-- Button bounce, copied from GUIService.setup_button_full: hover grows (0.075 s), press shrinks, release springs back to 1 with an overshoot.
+-- p: { big, small, damping } -- the game's list buttons use 1.02 / 0.95 / 0.8, normal buttons 1.05 / 0.85 / 0.45 (leave) and 0.3 (click).
+local function bounce(btn, p)
+    p = p or {}
+    local us = btn:FindFirstChildOfClass("UIScale") or new("UIScale", { Scale = 1 }, btn)
+    local function to(s) TS:Create(us, TweenInfo.new(0.075, Enum.EasingStyle.Quad), { Scale = s }):Play() end
+    local function back(d, f)
+        if Spring then pcall(Spring.target, us, d, f, { Scale = 1 }) else to(1) end
+    end
+    local function stop() if Spring then pcall(Spring.stop, us, "Scale") end end
+    btn.MouseEnter:Connect(function() stop() to(p.big or 1.05) end)
+    btn.MouseButton1Down:Connect(function() stop() us.Scale = 1 to(p.small or 0.85) end)
+    btn.MouseLeave:Connect(function() back(p.damping or 0.45, 3.8) end)
+    btn.MouseButton1Up:Connect(function() back(p.damping or 0.3, 5) end)
+end
+local LIST = { big = 1.02, small = 0.95, damping = 0.8 }
+
 -- ---- the window --------------------------------------------------------------------------------------------------------------------------------
 local gui = new("ScreenGui", { Name = "ZenoWindow", DisplayOrder = 12, ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, IgnoreGuiInset = false, Enabled = false }, PG)
 Library.ScreenGui = gui
@@ -76,6 +96,7 @@ local inner = shell.Inner
 corner(inner, 10)
 inner.ClipsDescendants = false -- the game's Inner clips: a dropdown popup reaching below the window was cut off (user, 2026-12-04)
 local close = shell.Title.Close
+bounce(close)
 
 -- Look (2026-12-04, user: "our current UI is boring ... take pieces from all the UI frames, mix it up, change colors, add glow"): the gold banner of the
 -- game's Collection / Store windows in Zeno purple over the Settings body, a purple glow and border, outlined text. Any failure leaves the plain window.
@@ -534,6 +555,7 @@ local function addButton(box, a, b)
             BackgroundColor3 = spec.Risky and C.risky or C.grey, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0) }, holder)
         new("UITextSizeConstraint", { MaxTextSize = 15, MinTextSize = 8 }, bt)
         corner(bt, 6)
+        bounce(bt, LIST)
         hint(bt, spec.Tooltip)
         local armed
         bt.MouseButton1Click:Connect(function()
@@ -748,6 +770,7 @@ end
 function Window:AddTab(name, icon)
     -- a gradient would tint the button's own text, so the fill is a frame behind a label of its own
     local btn = new("TextButton", { LayoutOrder = #Window.Tabs + 1, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 34), BorderSizePixel = 0 }, sidebar)
+    bounce(btn, LIST)
     local fill = new("Frame", { Name = "Fill", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 1 }, btn)
     corner(fill, 8)
     local st = stroke(fill, C.line)
@@ -773,11 +796,38 @@ function Window:AddTab(name, icon)
 end
 
 -- ---- show / hide, keybind, notifications ----------------------------------------------------------------------------------------------------------------
-local function setShown(v)
-    gui.Enabled = v
-    if not v then closePopup() tip.Visible = false end
+-- Open / close like the game's own windows (GUIService.toggle_window_ui, read from the code): the window springs up from below the screen
+-- (damping 0.54, frequency 3: a small overshoot) and drops back down on close (damping 1), with the game's open / close sounds.
+-- The game's SpringModule does it; without it a TweenService slide stands in.
+local OPEN, CLOSED = UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.5, 1.5)
+local okU, UISFX = pcall(function() return Hub.Game.loader().get_assets_path().ui_sfx end)
+local want = false -- where the window is heading; a late "finished closing" from an earlier close must not hide a window opened again
+local function slide(to, damping)
+    for _, o in { shell, glowHolder } do
+        if Spring then
+            pcall(Spring.target, o, damping, 3, { Position = to })
+        else
+            TS:Create(o, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = to }):Play()
+        end
+    end
 end
-function Library:Toggle() setShown(not gui.Enabled) end
+local function setShown(v)
+    v = v and true or false
+    if v == want then return end
+    want = v
+    if okU and UISFX then pcall(function() UISFX[v and "BUTTON_OPEN" or "BUTTON_CLOSE"]:Play() end) end
+    if v then
+        shell.Position = CLOSED
+        if glowHolder then glowHolder.Position = CLOSED end
+        gui.Enabled = true
+        slide(OPEN, 0.54)
+    else
+        closePopup() tip.Visible = false
+        slide(CLOSED, 1)
+        task.delay(1.2, function() if not want then gui.Enabled = false end end) -- the spring has settled by then
+    end
+end
+function Library:Toggle() setShown(not want) end
 function Library:Show() setShown(true) end
 function Library:Hide() setShown(false) end
 close.MouseButton1Click:Connect(function() setShown(false) end)
