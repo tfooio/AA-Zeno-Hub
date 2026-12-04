@@ -1,0 +1,20 @@
+New Window
+- Added Game-Style Window: the hub window is now drawn from the game's own Settings window (same title bar, red close button, green and red toggles, sliders and dropdowns). It is on by default for everyone (Misc > UI Control > Game-Style Window turns it off, applies on the next reload)
+- Added a purple Zeno button on the left side of the screen with the game's own button look and an H key badge. Click it or press H to open and close the window. It also shows up inside matches
+- Units tab: Mythic and Secret units and evolved units get the game's evolved glow in the grid
+- The window is centered and no longer draggable
+- Fixed the window falling back to the old Obsidian look in dungeon rooms (the game's settings window can take a long time to appear there, the hub now waits up to 30 s)
+- Fixed toggles sometimes not switching when clicked fast (the click could land on the moving knob) (haven't tested with a real mouse)
+- If the game-style window ever fails to build, the old window is used so you are never left without a menu
+
+Takedown Farm
+- Added Takedown Farm as a Joiner mode with its own settings: farms takedowns up to each selected unit's evolve requirement, or worthiness up to 400%, on an infinite stage. One copy of the unit is placed where its range reaches the start of the path, helpers stay out of the way, and units that are already maxed are farmed first
+- It counts takedowns itself across replays, so the count stays right when the game does not refresh it
+- Map is fixed to Ruined City, the fastest one in our timing test (7,500 takedowns in 27.8 min)
+- Added Auto Griffin: the Units tab smart rule "Sacrifice" upgrades the buff unit's copies in Griffin's range to just over 100k yen, then casts
+- Added unit badges: takedowns and worthiness on collection cards, hotbar cards, the hover card and the placed-unit panel. The Info tab shows one takedown fraction
+- Added Stop Wave Skip handling for Tournament stages
+
+Cycle Farmer
+- Added Cycle Farmer (Joiner tab): plays a list of steps in order, each step is a joiner mode and a number of wins, then moves on to the next step. Repeat Steps starts over after the last one
+- While it is on, only the current step's mode joins, whatever the per-mode switches say. Restart From Step 1 resets it (haven't tested over a full cycle)

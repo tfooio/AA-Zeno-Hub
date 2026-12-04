@@ -1,0 +1,27 @@
+Units and Abilities
+- Added Buddha Weapon (Smart Auto Ability): keeps every Buddha in the weapon you pick. Staff attacks fastest, Scythe is slower, Sword hits 50% harder and reaches 50% further but attacks half as often. Works from upgrade 3
+- Added Explosion Aim: Explosion Mage casts at the biggest group of enemies in her range instead of her own feet, her own spot if nothing is in range (haven't tested how well it hits, the blast size is a guess)
+- Added Fuse On (Auto Play): choose whether Better One, Carrot or Vego casts the fusion
+- Added Only Fuse on Maps Without Soar Enemies (haven't tested)
+
+Auto Play and Macro
+- Added Auto Play After Losses (Macro tab): after that many lost matches in a row with a stage's macro, Auto Play places the units for that stage instead. Reset Loss Streaks gives every stage its macro back (haven't tested)
+- Black Screen now also shows the match clock, the wave and Auto Play's last action
+- Added Freeze Unit Animations (performance settings): stops unit and enemy animations on your screen to save frames. Matches only (haven't tested over a full match)
+- The camera zoom cap is put back every 30 s, because it could stop working after a reload or focus change
+
+Misty Village
+- Added per-stage Defense lists: pick which Defenses Auto Place may use in each stage type (all ticked = all of them) (haven't tested)
+- Added Place Defenses in the Day Stage: off keeps your Defenses out of the Day Stage so they wear out less
+
+Webhook and Info
+- Added Ping on Chosen Drops with Ping Item Select: pings your Discord ID when a match drops a unit or portal you picked (Sky God, Explosion Mage, Phoenix and their portals by default)
+- Added List Enabled Switches: adds the switches that are on to the result message
+- Added Dungeon Chest Opened: one post per dungeon run with chests, luck, coins spent, rewards, items and curses
+- Added a Session box in the Info tab: matches, wins, time and rewards per hour since you started. Report Every (min) posts it to the webhook, Send Report Now posts it right away (haven't tested the timed report)
+
+Joiners
+- Fixed the Tournament check crashing when the stage data was not set yet, which cost dungeon rooms their vote start, wave skip and the finish steps
+- Re-checked Misty Tower, Dungeon Run and Summer Hunt joining after the changes above: all three join and teleport
+- Added retry for a failed teleport: every 15 s for 10 minutes, then it starts again if the error prompt is still up (haven't tested)
+- Note: an account with Follow Host on runs no joiners of its own, so Dungeon and Summer will not start on it. Turn Follow Host off if you want that account to join by itself
