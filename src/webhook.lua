@@ -218,18 +218,36 @@ local function drop_lines(list, out, unit_ids)
 end
 
 -- Drops that ping (user, 2026-11-10): the secret units and their portals. Ids checked live 2026-11-10 (Items / Units data):
--- Sky God = enel, Explosion Mage = megumin, Phoenix = marco (the evolved ids are listed too).
+-- Sky God = enel, Explosion Mage = megumin, Phoenix = marco (the evolved ids are listed too). Ping Item Select (CartiHub parity, 2026-12-01) lets the
+-- user pick any unit or portal; these are the defaults, saved in cfg.ping = { units = { id = true }, items = { id = true } }.
 local PING_UNITS = { enel = true, enel_evolved = true, megumin = true, megumin_evolved = true, marco = true, marco_evolved = true }
 local PING_ITEMS = { portal_item__enel = true, portal_summer2_secret = true }
+if type(cfg.ping) ~= "table" then cfg.ping = { units = table.clone(PING_UNITS), items = table.clone(PING_ITEMS) } end
+cfg.ping.units, cfg.ping.items = cfg.ping.units or {}, cfg.ping.items or {}
 -- Names of the pinging drops in a run record, "" when none.
 local function pingDrops(rec)
     local out = {}
     for i, d in type(rec.new_units) == "table" and rec.new_units or {} do
         local id = type(d) == "table" and (d.unit_id or d.id) or (rec.new_unit_ids or {})[i]
-        if PING_UNITS[id] then table.insert(out, unitName(id)) end
+        if cfg.ping.units[id] then table.insert(out, unitName(id)) end
     end
     for _, d in type(rec.new_items) == "table" and rec.new_items or {} do
-        if type(d) == "table" and PING_ITEMS[d.item_id] then table.insert(out, itemName(d.item_id)) end
+        if type(d) == "table" and cfg.ping.items[d.item_id] then table.insert(out, itemName(d.item_id)) end
+    end
+    return table.concat(out, ", ")
+end
+
+-- Every switch that is on, for the result embed (CartiHub's "Match Results shows every switch"). { config table, key, label }; a missing table is skipped.
+local SWITCHES = {
+    { "auto", "vote_start", "Vote Start" }, { "auto", "wave_skip", "Skip Wave" }, { "auto", "next", "Next" }, { "auto", "replay", "Replay" }, { "auto", "lobby", "Return Lobby" },
+    { "autoplay", "enable", "Auto Play" }, { "autoplay", "upgrade", "Auto Upgrade" }, { "macro", "play", "Play Macro" },
+    { "game", "performance_mode", "Performance Mode" }, { "ability", "normal", "Normal Ability" },
+}
+local function switchesOn()
+    local out = {}
+    for _, s in SWITCHES do
+        local c = Core.config[s[1]]
+        if type(c) == "table" and c[s[2]] == true then table.insert(out, s[3]) end
     end
     return table.concat(out, ", ")
 end
@@ -332,6 +350,10 @@ function Webhook.embed(rec)
         table.insert(fields, b1)
         table.insert(fields, b2)
     end
+    if cfg.switches then
+        local on = switchesOn()
+        table.insert(fields, { name = "Switches On", value = on ~= "" and on or "none", inline = false })
+    end
     local footer = {}
     for _, t in { tostring(rec.user or ""), levelText(), buildTag() } do
         if t ~= "" and t ~= nil then table.insert(footer, t) end
@@ -351,22 +373,16 @@ function Webhook.embed(rec)
     }
 end
 
--- Dungeon chests (src/dungeon.lua): "opened" = right after the last room, "rewards" = the inventory change seen in the lobby.
--- Chest lines come as "<id> x<n>", "unit <id>" (rewards) and "<id> +<n>" (inventory change).
+-- Dungeon run summary (src/dungeon.lua "opened" record, right after the last room). Chest lines come as "<id> x<n>" and "unit <id>".
 local function rewardLine(line)
     local id, n = line:match("^(%S+) x(%d+)$")
-    if id then return ("%s x%s%s"):format(itemName(id), n, totalOf(id)) end
+    if id then return ("%s%s **+%s**%s"):format(icon(id), itemName(id), commas(tonumber(n)), totalOf(id)) end
     local u = line:match("^unit (%S+)$")
     if not u then return line end
     local uid = data("Units")[u] and u or Game.unit_id(u) -- the chest event sends uuids; never show one
     return "Unit: " .. (uid and unitName(uid) or "New unit")
 end
-local function gainedLine(line)
-    local id, d = line:match("^(%S+) ([+-]?%d+)$")
-    return id and ("%s %s%s"):format(itemName(id), d, totalOf(id)) or line
-end
 function Webhook.chestEmbed(rec)
-    local opened = rec.kind == "opened"
     if rec.kind == "stuck" then
         return { username = "Zeno Hub", embeds = { {
             title = "Dungeon chests NOT opened yet",
@@ -378,27 +394,24 @@ function Webhook.chestEmbed(rec)
         } } }
     end
     local fields = {
-        { name = "Depth", value = tostring(rec.depth or "-"), inline = true },
-        { name = "Chests", value = ("%s normal, %s rare"):format(num(rec.normal), num(rec.rare)), inline = true },
-        { name = "Luck", value = rec.luck and ("x%.1f"):format(rec.luck) or "-", inline = true },
+        { name = "Chests", value = ("**%s** rare\n**%s** normal"):format(num(rec.rare), num(rec.normal)), inline = true },
+        { name = "Luck", value = rec.luck and ("**x%.1f**"):format(rec.luck) or "-", inline = true },
     }
-    if opened then
-        table.insert(fields, { name = "Dungeon keys", value = ("%s -> %s"):format(tostring(rec.keys_before or "?"), tostring(rec.keys_after or "?")), inline = true })
-        local r = {}
-        for _, l in rec.rewards or {} do table.insert(r, rewardLine(l)) end
-        table.insert(fields, { name = "Rewards from the chests", value = #r > 0 and table.concat(r, "\n"):sub(1, 1000) or "none seen", inline = false })
-        local m, seen = {}, {}
-        for _, t in rec.messages or {} do if not seen[t] then seen[t] = true table.insert(m, t) end end
-        if #m > 0 then table.insert(fields, { name = "Messages", value = table.concat(m, "\n"):sub(1, 1000), inline = false }) end
-    else
-        local g = {}
-        for _, l in rec.gained or {} do table.insert(g, gainedLine(l)) end
-        table.insert(fields, { name = "Inventory change since the last lobby visit", value = #g > 0 and table.concat(g, "\n"):sub(1, 1000) or "nothing changed", inline = false })
+    if rec.spent then
+        table.insert(fields, { name = "Coins", inline = true, value = ("Spent **%s**\n%s on loot\n%s left"):format(commas(rec.spent), commas(rec.loot_spent or 0), rec.coins_left and commas(rec.coins_left) or "-") })
     end
+    local r = {}
+    for _, l in rec.rewards or {} do table.insert(r, rewardLine(l)) end
+    table.insert(fields, { name = "Rewards", value = #r > 0 and table.concat(r, "\n"):sub(1, 1000) or "none seen", inline = false })
+    local items, curses = {}, {}
+    for i, id in rec.items or {} do table.insert(tostring(id):find("^_curse_") and curses or items, rec.item_names and rec.item_names[i] or itemName(id)) end
+    if #items > 0 then table.insert(fields, { name = "Items", value = table.concat(items, ", "):sub(1, 1000), inline = false }) end
+    if #curses > 0 then table.insert(fields, { name = "Curses", value = table.concat(curses, ", "):sub(1, 1000), inline = false }) end
     return { username = "Zeno Hub", embeds = { {
         author = author(),
-        title = opened and "Dungeon chests opened" or "Dungeon rewards",
-        color = opened and 0xF1C40F or 0x9B59B6,
+        title = "Dungeon Run cleared",
+        description = ("Depth **%s**"):format(tostring(rec.depth or "-")) .. (rec.lives and ("  ·  Lives **%s**"):format(tostring(rec.lives)) or ""),
+        color = rec.rare and rec.rare > 0 and 0xF1C40F or 0x2ECC71,
         fields = fields,
         footer = { text = tostring(rec.user or "") .. (buildTag() ~= "" and "  ·  " .. buildTag() or "") },
         timestamp = rec.date,
@@ -458,11 +471,35 @@ if Tabs then
         end,
     })
     local note = Tabs.Webhook:AddRightGroupbox("Notification", "bell")
-    note:AddToggle("WebhookRare", { Text = "Sky God / Explosion Mage / Phoenix Drop", Tooltip = "Pings the Discord User ID when a match drops Sky God, Explosion Mage or Phoenix, or Sky God's or Explosion Mage's Portal. Sent even if Game Finished is off.", Default = cfg.rare, Callback = function(v) cfg.rare = v Core.save_config() end })
+    note:AddToggle("WebhookRare", { Text = "Ping on Chosen Drops", Tooltip = "Pings the Discord User ID when a match drops a unit or portal picked in Ping Item Select (Sky God, Explosion Mage, Phoenix and their portals by default). Sent even if Game Finished is off.", Default = cfg.rare, Callback = function(v) cfg.rare = v Core.save_config() end })
     note:AddToggle("WebhookEvolve", { Text = "Unit Ready to Evolve", Tooltip = "Pings the Discord User ID once when an equipped unit's lifetime takedowns reach its evolve requirement (checked in the Info tab loop; the game updates the total after a match).", Default = cfg.evolve, Callback = function(v) cfg.evolve = v Core.save_config() end })
+    -- Ping Item Select: any unit or portal; the list is the game's own data, searchable.
+    local names, byName = {}, {}
+    local function addPing(kind, id, d)
+        local n = d.name or id
+        if byName[n] then n = n .. " (" .. id .. ")" end
+        byName[n] = { kind, id }
+        table.insert(names, n)
+    end
+    local uids = {}
+    for id in data("Units") do table.insert(uids, id) end
+    table.sort(uids, function(a, b) return tostring(data("Units")[a].name or a) < tostring(data("Units")[b].name or b) end)
+    for _, id in uids do addPing("units", id, data("Units")[id]) end
+    local iids = {}
+    for id in data("Items") do if tostring(id):find("portal") then table.insert(iids, id) end end
+    table.sort(iids)
+    for _, id in iids do addPing("items", id, data("Items")[id]) end
+    local sel = {}
+    for n, e in byName do if cfg.ping[e[1]][e[2]] then sel[n] = true end end
+    note:AddDropdown("WebhookPingSelect", { Text = "Ping Item Select", Tooltip = "Units and portals that ping the Discord User ID when a match drops them (needs the drop ping on).", Values = names, Multi = true, Searchable = true, Default = sel, Callback = function(v)
+        cfg.ping = { units = {}, items = {} }
+        for n, on in v do if on and byName[n] then cfg.ping[byName[n][1]][byName[n][2]] = true end end
+        Core.save_config()
+    end })
+    note:AddToggle("WebhookSwitches", { Text = "List Enabled Switches", Tooltip = "Adds the switches that are on (Auto Play, Next, Replay ...) to the result message.", Default = cfg.switches, Callback = function(v) cfg.switches = v Core.save_config() end })
     note:AddToggle("WebhookCompact", { Text = "Compact Result", Tooltip = "Game Finished without the balance fields (gems, gold, remnants in hand): a shorter message.", Default = cfg.compact, Callback = function(v) cfg.compact = v Core.save_config() end })
     note:AddToggle("WebhookEnabled", { Text = "Game Finished", Default = cfg.enabled, Callback = function(v) cfg.enabled = v Core.save_config() end })
-    note:AddToggle("WebhookChest", { Text = "Dungeon Chest Opened", Tooltip = "After the last dungeon room: the chests opened, your luck, and what the inventory gained.", Default = cfg.chest, Callback = function(v) cfg.chest = v Core.save_config() end })
+    note:AddToggle("WebhookChest", { Text = "Dungeon Chest Opened", Tooltip = "One post per dungeon run: chests, luck, coins spent, rewards and items.", Default = cfg.chest, Callback = function(v) cfg.chest = v Core.save_config() end })
 end
 
 -- Spawned so the HTTP call does not delay match.lua's next/replay on the same game_finished.
@@ -495,7 +532,8 @@ local unsubChest = Core.on("dungeon_chests", function(rec)
     elseif rec.kind == "rewards" then
         readProfileTotals() -- in the lobby: the real count
     end
-    if not cfg.chest then return end
+    -- one post per run (user, 2026-11-29): the lobby inventory diff repeated the chest post, so it only goes to the chest log
+    if not cfg.chest or rec.kind == "rewards" then return end
     task.spawn(function()
         local ok, code = Webhook.send(Webhook.chestEmbed(rec))
         Core.log("webhook: dungeon chests", rec.kind, ok and "sent" or "failed", tostring(code))

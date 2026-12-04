@@ -14,7 +14,7 @@ local METHODS = { "Cheapest first (farms first)", "Smart (best value per yen)", 
 local KINDS = { "Enemy path (auto)", "My saved position" }
 local PRIOS = { "Game default", "first", "last", "strongest", "weakest", "closest", "farthest" }
 local defaults = {
-    enable = false, upgrade = false, upgrade_place = false, focus_farm = false, opening = true, fuse = true,
+    enable = false, upgrade = false, upgrade_place = false, focus_farm = false, opening = true, fuse = true, fuse_on = "Better One", fuse_nosoar = false,
     order = six(function(i) return i end), wave = six(function() return 0 end), limit = six(function() return 0 end),
     ulimit = six(function() return 0 end), uorder = six(function(i) return i end), uwave = six(function() return 0 end),
     method = METHODS[1], upgrade_one = false, priority = PRIOS[1], boss_priority = PRIOS[1], mode_preset = {},
@@ -309,6 +309,9 @@ if Tabs then
     local a1 = adv:AddTab("Behavior")
     a1:AddToggle("AutoPlayOpening", { Text = "Smart Opening", Tooltip = "When your first unit is too expensive, place farm units first instead of waiting.", Default = cfg.opening, Callback = set("opening") })
     ;((Hub.Units and Hub.Units.box("vegito")) or a1):AddToggle("AutoPlayFuse", { Text = "Auto Fuse Vegito", Tooltip ="With Carrot (Ultra) and Vego (Mage II) both on the hotbar: upgrades them only to level 7, casts the fusion on the better one (stat potentials, level, relic), then upgrades the Fused Hero to its maximum.", Default = cfg.fuse, Callback = set("fuse") })
+    local fb = (Hub.Units and Hub.Units.box("vegito")) or a1
+    fb:AddDropdown("AutoPlayFuseOn", { Text = "Fuse On", Tooltip = "Which unit casts the fusion: the stronger one (better stats), Carrot or Vego.", Values = { "Better One", "Carrot", "Vego" }, Default = cfg.fuse_on, Callback = set("fuse_on") })
+    fb:AddToggle("AutoPlayFuseSoar", { Text = "Only Fuse on Maps Without Soar Enemies", Tooltip = "Skips the fusion for the round once a Soaring enemy shows up.", Default = cfg.fuse_nosoar, Callback = set("fuse_nosoar") })
     a1:AddDropdown("AP_Method", { Text = "Upgrade Method", Tooltip = "Cheapest first = buys any upgrade it can afford, farm units first, then the cheapest (never waits on an expensive one). The others: Smart = most damage per yen, or hotbar order, your own order, or the lowest level first. Upgrade Cap always applies.", Values = METHODS, Default = cfg.method, Callback = set("method", function(v)
         if v ~= METHODS[4] then cfg.method_script = v end -- what Script mode in the Upgrade Order list returns to
         if AutoPlay.refreshLists then AutoPlay.refreshLists() end
@@ -501,6 +504,7 @@ local lastStatus
 local function status(text)
     if text ~= lastStatus and ui.status then ui.status:SetText("Status: " .. text) end
     lastStatus = text
+    AutoPlay.last = text -- the Black Screen reads it
 end
 
 if Hub.mode ~= "match" then return AutoPlay end
@@ -847,8 +851,22 @@ end
 -- the cast on either one returns true only when both are ready. They are capped at 7 (the last upgrade is wasted yen) and the cast
 -- goes to the better unit first (stat potentials, level, relic). Vegito (not on the hotbar) is then upgraded by upgradeList.
 local FUSE_CARROT, FUSE_VEGO, FUSE_LEVEL = "goku_ssj3_evolved", "vegeta_majin_evolved", 7
+-- Only Fuse on Maps Without Soar Enemies: once an enemy in the match shows a "soar" attribute or tag the fusion is off for the rest of the round.
+-- UNVERIFIED live: the client dump has no field that names a Soaring enemy, so this scans every attribute and tag name for "soar" (check: print them on a Sky Portal enemy).
+local soarSeen = false
+local function scanSoar()
+    if soarSeen or not cfg.fuse_nosoar then return end
+    for _, e in CS:GetTagged("pve_units") do
+        for k, v in e:GetAttributes() do
+            if v and v ~= 0 and tostring(k):lower():find("soar") then soarSeen = true Core.log("autoplay: soaring enemy seen, fusion off this round") return end
+        end
+        for _, t in CS:GetTags(e) do
+            if t:lower():find("soar") then soarSeen = true Core.log("autoplay: soaring enemy seen, fusion off this round") return end
+        end
+    end
+end
 local function fuseOn()
-    if not (cfg.fuse and hb) then return false end
+    if not (cfg.fuse and hb) or (cfg.fuse_nosoar and soarSeen) then return false end
     local c, v
     for _, h in hb do
         if h.id == FUSE_CARROT then c = true elseif h.id == FUSE_VEGO then v = true end
@@ -877,8 +895,11 @@ local function tryFuse(units)
     end
     if not (has[FUSE_CARROT] and has[FUSE_VEGO]) then return end
     lastFuse = os.clock()
+    -- Fuse On: Carrot or Vego casts the fusion itself (the cast on one returns true only when both are ready); Better One tries the stronger unit first.
+    local only = cfg.fuse_on == "Carrot" and FUSE_CARROT or cfg.fuse_on == "Vego" and FUSE_VEGO or nil
     table.sort(ready, function(a, b) return fuseScore(a) > fuseScore(b) end)
     for _, u in ready do
+        if only and u._stats.id.Value ~= only then continue end
         local ok, res = pcall(Game.invoke, "use_active_attack", u)
         Core.log(("autoplay fuse cast on %s -> %s (score %.2f)"):format(u._stats.id.Value, tostring(ok and res), fuseScore(u)))
         if ok and res then return end
@@ -1410,6 +1431,7 @@ local function macroOwns()
     local m = Core.config.macro
     if not (m and m.play and level and Hub.Macro and Hub.Macro.stageOf) then return false end
     local mode, map = Hub.Macro.stageOf(level)
+    if Hub.Macro.held and Hub.Macro.held() then return false end -- Macro tab > Auto Play After Losses
     return mode and m.stage and m.stage[mode] and m.stage[mode][map] ~= nil
 end
 function AutoPlay.macroOwns() return macroOwns() end -- read by Phoenix: it sells only when Auto Play will place him again
@@ -1713,6 +1735,7 @@ function AutoPlay.start()
         if not hb then Core.log("ERROR autoplay hotbar unreadable") status("hotbar unreadable") return end
         ensureReady()
         pcall(snapshot)
+        soarSeen = false
         logLine(("start %s | %d lanes | cost scale %.2f"):format(stageKey(), #lanes, costScale()))
         local owed = false -- Upgrade and Place: one upgrade is due after a placement
         local lastProgress, lastTrail, lastExplain, lastPrio = os.clock(), 0, 0, 0
@@ -1731,6 +1754,7 @@ function AutoPlay.start()
                 if os.clock() < holdUntil then status("match just started, waiting") lastProgress = os.clock() task.wait(0.1) return end
                 if macroOwns() then status("a stage macro is playing") lastProgress = os.clock() task.wait(1) return end
                 local units = myUnits()
+                pcall(scanSoar)
                 tryFuse(units)
                 local money = LP._stats.resource.Value
                 local rate = income(money)

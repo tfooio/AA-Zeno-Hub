@@ -23,6 +23,38 @@ local function fetch(file) -- returns the compiled chunk
     Core.log("ui: could not fetch", file, isfile(cache) and "(using the saved copy)" or "(no saved copy)")
     return assert(loadstring(readfile(cache)))
 end
+-- Game-style window (src/native_ui.lua, 2026-12-03): the same widget API drawn from the game's own Settings window. Default off until it has been
+-- used for a while; any error in it falls back to Obsidian below (Settings > UI Control > "Game-Style Window", applied on the next reload).
+local cfgUI = Core.config.ui or {}
+Core.config.ui = cfgUI
+if cfgUI.native == nil then cfgUI.native = false end
+local TAB_LIST = {
+    { "Lobby", "house" }, { "Joiner", "door-open" }, { "Macro", "play" }, { "Webhook", "webhook" }, { "Summer", "sun" }, { "Misty", "moon" }, { "Dungeon", "skull" },
+    { "Game", "swords" }, { "Units", "sparkles" }, { "Auto Play", "bot", "AutoPlay" }, { "Misc", "ellipsis" }, { "Info", "info" }, { "Dungeon Info", "book-open", "DungeonInfo" },
+    { "Settings", "settings" },
+}
+local function makeTabs(Window)
+    local Tabs = {}
+    for _, t in TAB_LIST do Tabs[t[3] or t[1]] = Window:AddTab(t[1], t[2]) end
+    return Tabs
+end
+if cfgUI.native then
+    local ok, res = xpcall(Hub.require, debug.traceback, "native_ui")
+    if ok and type(res) == "table" and res.Library then
+        res.Library:OnUnload(function() Core.log("ui unloaded") end)
+        local ok2, tabs = xpcall(makeTabs, debug.traceback, res.Window)
+        if ok2 then
+            Core.log("ui: game-style window")
+            return { Library = res.Library, Window = res.Window, Tabs = tabs, Native = true }
+        end
+        res = tabs
+    end
+    Core.log("ERROR ui: game-style window failed, using Obsidian:", tostring(res))
+    for _, n in { "ZenoWindow", "ZenoToasts" } do
+        local g = game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild(n)
+        if g then g:Destroy() end
+    end
+end
 local Library = fetch("Library.lua")()
 local SaveManager = fetch("addons/SaveManager.lua")()
 local okTM, ThemeManager = pcall(function() return fetch("addons/ThemeManager.lua")() end)
@@ -46,25 +78,27 @@ local Window = Library:CreateWindow({
     Animations = { ToggleWindow = false, TabSwitch = true, Groupbox = false, Dropdown = true, KeyPicker = false },
 })
 
+-- 70% opacity (user, 2026-11-30): only the window's backgrounds are see-through; text, icons and outlines stay sharp. (A CanvasGroup around the
+-- window looked blurry: Roblox draws a CanvasGroup into a lower-resolution image.) The original value is kept in an attribute so a frame is
+-- never faded twice; frames added later (tab switches, dropdowns inside the window) get the same treatment.
+local OPACITY = 0.7
+local function fade(o)
+    if not o:IsA("GuiObject") or o:GetAttribute("ZenoBg") ~= nil then return end
+    local t = o.BackgroundTransparency
+    o:SetAttribute("ZenoBg", t)
+    if t < 1 then o.BackgroundTransparency = 1 - (1 - t) * OPACITY end
+end
+pcall(function()
+    local main = Window.MainFrame
+    fade(main)
+    for _, d in main:GetDescendants() do fade(d) end
+    main.DescendantAdded:Connect(function(d) task.defer(fade, d) end)
+end)
+
 -- The tabs of Nousigi (docs/roadmap.md), ordered by what you do (docs/review/findings.md, UI proposal B):
 -- set up (Lobby, Joiner, Macro, Webhook), run unattended (Summer, Dungeon, Game, Auto Play, Misc), inspect (Info, Dungeon Info, Settings).
 -- Obsidian has no sidebar headers, so the order is the only grouping. Sections are added by the modules that own them.
-local Tabs = {
-    Lobby = Window:AddTab("Lobby", "house"),
-    Joiner = Window:AddTab("Joiner", "door-open"),
-    Macro = Window:AddTab("Macro", "play"),
-    Webhook = Window:AddTab("Webhook", "webhook"),
-    Summer = Window:AddTab("Summer", "sun"),
-    Misty = Window:AddTab("Misty", "moon"),
-    Dungeon = Window:AddTab("Dungeon", "skull"),
-    Game = Window:AddTab("Game", "swords"),
-    Units = Window:AddTab("Units", "sparkles"),
-    AutoPlay = Window:AddTab("Auto Play", "bot"),
-    Misc = Window:AddTab("Misc", "ellipsis"),
-    Info = Window:AddTab("Info", "info"),
-    DungeonInfo = Window:AddTab("Dungeon Info", "book-open"),
-    Settings = Window:AddTab("Settings", "settings"),
-}
+local Tabs = makeTabs(Window)
 
 SaveManager:SetLibrary(Library)
 SaveManager:IgnoreThemeSettings()

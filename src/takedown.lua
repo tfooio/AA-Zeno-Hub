@@ -13,8 +13,12 @@ local jcfg = Core.config.joiner or {}
 Core.config.joiner = jcfg
 local cfg = jcfg.takedown or {}
 jcfg.takedown = cfg
-local defaults = { enable = false, goal = "Takedowns", units = {}, world = "aot" } -- fixed map, no dropdown (user): Walled City until the per-map timing picks the fastest (feature note)
+-- Fixed map, no dropdown (user): Ruined City (mha) was the fastest by far in the per-map timing (2026-11-30: 7,500 takedowns in 27.8 min, the next
+-- best 34.2; Walled City 44.2). Only the timing test (test_maps) moves it.
+local BEST_WORLD = "mha"
+local defaults = { enable = false, goal = "Takedowns", units = {}, world = BEST_WORLD }
 for k, v in defaults do if cfg[k] == nil then cfg[k] = v end end
+if not cfg.test_maps then cfg.world = BEST_WORLD end
 
 local Units = Game.data("Units")
 local Worlds = Game.data("Worlds")
@@ -124,11 +128,14 @@ end
 -- end of the per-map test went back to Misty with the farm team still equipped).
 if Hub.mode == "lobby" then
     task.spawn(function()
-        task.wait(3) -- before the joiner's own wait ends
         if cfg.enable or not cfg.after_team or not Hub.Summer then return end
+        TD.busy = true -- the joiner holds until the team is back (user: equip first, then queue; a queue started with the farm team, live)
+        for _ = 1, 40 do if Hub.Game.profile() then break end task.wait(0.5) end
         local t = { clear = true }
         for slot = 1, 6 do t[slot] = cfg.after_team[tostring(slot)] end
-        if Hub.Summer.apply(t, "after takedown test") then cfg.after_team = nil Core.save_config() end
+        local ok = pcall(Hub.Summer.apply, t, "after takedown test")
+        if ok then cfg.after_team = nil Core.save_config() end
+        TD.busy = false
     end)
 end
 
@@ -344,7 +351,7 @@ local function finish()
     if cfg.test_maps then
         cfg.world = table.remove(cfg.test_maps, 1)
         if not cfg.world then
-            cfg.enable, cfg.test_maps, cfg.gain, cfg.world = false, nil, nil, defaults.world
+            cfg.enable, cfg.test_maps, cfg.gain, cfg.world = false, nil, nil, BEST_WORLD
             -- test only: test_then = a joiner mode to turn back on when the list is done (rubithhh goes back to Misty Village)
             if cfg.test_then and jcfg[cfg.test_then] then jcfg[cfg.test_then].enable = true end
             cfg.test_then = nil

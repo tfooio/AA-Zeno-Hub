@@ -26,7 +26,7 @@ local SPEC = {
     },
     Joiner = {
         left = { "Auto Join Setting", "World Joiner", "Legend Joiner", "Raid Joiner", "Challenge Joiner", "Daily Challenge Joiner", "Team Equipper" },
-        right = { "Misty Village Joiner", "Infinity Mansion Joiner", "Portal Joiner", "Artifact Joiner", "Party Farming", "Server", "Relic Farm" },
+        right = { "Cycle Farmer", "Misty Village Joiner", "Infinity Mansion Joiner", "Portal Joiner", "Artifact Joiner", "Party Farming", "Server", "Relic Farm" },
         height = { ["Auto Join Setting"] = 300 },
         collapsed = { ["Team Equipper"] = true },
     },

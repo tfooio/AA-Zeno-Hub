@@ -9,7 +9,7 @@ local env = getgenv()
 
 local cfg = Core.config.macro or {}
 Core.config.macro = cfg
-local defaults = { play = false, retries = 10, overlay = true, maps = {}, ignore_timing = false, sell_timing = true, vote_start = false, first_delay = 0 }
+local defaults = { play = false, retries = 10, overlay = true, maps = {}, ignore_timing = false, sell_timing = true, vote_start = false, first_delay = 0, after_losses = 0, streak = {} }
 for k, v in defaults do if cfg[k] == nil then cfg[k] = v end end
 
 local Macro = {}
@@ -249,6 +249,8 @@ if Tabs then
     conf:AddToggle("MacroSellTiming", { Text = "No Ignore Sell Timing", Tooltip = "Keep the recorded seconds for sell steps even with Ignore Macro Timing on.", Default = cfg.sell_timing, Callback = set("sell_timing") })
     conf:AddToggle("MacroVoteStart", { Text = "Macro Votes Start", Tooltip = "While a macro plays, the macro votes the match start itself (modes that wait for a vote), so Auto Vote Start in the Game tab is not needed.", Default = cfg.vote_start, Callback = set("vote_start") })
     conf:AddSlider("MacroFirstDelay", { Text = "First Placement Delay (s)", Tooltip = "Seconds to wait after the match has started before the macro's first step. 0 = no wait.", Default = cfg.first_delay, Min = 0, Max = 30, Rounding = 1, Callback = set("first_delay") })
+    conf:AddSlider("MacroAfterLosses", { Text = "Auto Play After Losses", Tooltip = "After this many lost matches in a row with a stage's macro, Auto Play takes over that stage (Enable Auto Play must be on). 0 = off.", Default = cfg.after_losses, Min = 0, Max = 10, Rounding = 0, Callback = set("after_losses") })
+    conf:AddButton({ Text = "Reset Loss Streaks", Tooltip = "Gives every stage its macro back.", Func = function() cfg.streak = {} Core.save_config() lib:Notify("Loss streaks reset") end })
     conf:AddSlider("MacroRetries", { Text = "Macro Retry Limit", Tooltip = "Failed tries before a step is skipped. 0 = never skip.", Default = cfg.retries, Min = 0, Max = 100, Rounding = 0, Callback = set("retries") })
     conf:AddToggle("MacroOverlay", { Text = "Show status bar", Default = cfg.overlay, Callback = function(v)
         set("overlay")(v)
@@ -503,10 +505,35 @@ end
 local runId = 0
 function Macro.stop() runId += 1 status("wait", "stopped") end
 
+-- Switch to Auto Play after X losses (CartiHub parity, 2026-12-03): a stage's macro that lost X matches in a row steps aside and Auto Play places the
+-- units instead (only when Enable Auto Play is on). The streak counts the macro's own matches (a win resets it); Auto Play matches leave it alone, so the
+-- stage stays on Auto Play until the streak is reset (Macro tab button) or the setting is changed.
+local function streakKey() local m, p = stageOf(level) return tostring(m) .. "|" .. tostring(p) end
+function Macro.held()
+    if not (level and (cfg.after_losses or 0) > 0) then return false end
+    local ap = Core.config.autoplay
+    return (ap and ap.enable) and (cfg.streak[streakKey()] or 0) >= cfg.after_losses or false
+end
+local macroRan = false
+table.insert(Hub.connections, { Disconnect = Core.on("run_finished", function(rec)
+    if not macroRan then return end
+    macroRan = false
+    local k = streakKey()
+    cfg.streak[k] = rec.victory and 0 or (cfg.streak[k] or 0) + 1
+    Core.save_config()
+    Core.log("macro streak", k, cfg.streak[k], "losses in a row")
+end) })
+
 function Macro.start()
     local mode, map = stageOf(level)
     local name = mode and cfg.stage[mode] and cfg.stage[mode][map] or cfg.file
     if not name then status("wait", ("no macro for %s, %s"):format(tostring(mode), tostring(map))) return end
+    if Macro.held() then
+        status("wait", ("%d losses in a row: Auto Play"):format(cfg.streak[streakKey()]))
+        Core.log("macro held:", streakKey(), cfg.streak[streakKey()], "losses, Auto Play takes over")
+        return
+    end
+    macroRan = true
     runId += 1
     local myId = runId
     local run = { keys = {}, dead = {}, auto = {}, taken = {}, live = function() return alive() and cfg.play and runId == myId end }

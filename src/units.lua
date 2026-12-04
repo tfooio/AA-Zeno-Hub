@@ -24,6 +24,7 @@ local ENTRIES = {
     { id = "femto_egg", tag = "Sacrifice", text = "Sacrifices every unit in his range and ascends once they cost 100k yen. Smart upgrades your buff unit's copies in his range to just over 100k, then casts. Keep other units out of his range." },
     { id = "megumin_evolved", tag = "Nuke", text = "Picks where she attacks. Smart sets it to her own spot as soon as she is placed, and again whenever it is off cooldown." },
     { id = "vegito", look = "goku_ssj3_evolved", title = "Vegito (Fusion)", tag = "Fusion", status = "Made in a match by fusing Carrot and Vego", text = "Fuses Carrot and Vego. Auto Fuse upgrades them to 7, fuses the better one, then upgrades Vegito to max." },
+    { id = "buddha_evolved", tag = "Weapon forms", text = "From upgrade 3 his ability switches his weapon: Staff attacks every 3.4 s, Scythe is 1.5x slower, Sword hits 50% harder and reaches 50% further but is 2x slower. Smart keeps every copy in the weapon you pick." },
     { id = "marco_evolved", tag = "Reincarnation", text = "Sells units when one of them reaches max level." },
 }
 
@@ -139,6 +140,12 @@ local function makeCell(e, order, built, builtPlaceholder)
         new("UICorner", { CornerRadius = UDim.new(0, 8) }, f)
     end
     f.Name, f.LayoutOrder = e.id, order
+    -- the game's evolved glow (the colored halo its own frames get): Mythic and Secret units, and whatever the game itself counts as evolved
+    local def = defs[e.look or e.id]
+    if GUI and def and (def.rarity == "Mythic" or def.rarity == "Secret" or select(2, keepIdentity(GUI._is_unit_evolved, def)) == true) then
+        local old = f:FindFirstChild("EvolvedGlow")
+        if old then old.Visible = true else keepIdentity(GUI.add_glow_border, f, def.rarity) end
+    end
     new("TextLabel", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 22), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.3,
         BorderSizePixel = 0, Text = shortName(e), TextWrapped = true, TextSize = 12, FontFace = S.Font, TextColor3 = Color3.new(1, 1, 1), ZIndex = 20 }, f)
     cells[e.id] = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = S.OutlineColor }, f)

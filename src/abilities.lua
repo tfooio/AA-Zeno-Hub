@@ -16,9 +16,12 @@ local Abilities = {}
 local function alive() return env.ZenoHub == Hub end
 
 -- The units a smart rule is built for, in dropdown order, and the rule each uses.
-local SMART_ORDER = { "erwin", "wendy", "leafa_evolved", "kisuke_evolved", "homura_evolved", "rukia_bankai_evolved", "megumin_evolved", "femto_egg" }
+local SMART_ORDER = { "erwin", "wendy", "leafa_evolved", "kisuke_evolved", "homura_evolved", "rukia_bankai_evolved", "megumin_evolved", "femto_egg", "buddha_evolved" }
 local SMART = { erwin = "Buff chain", wendy = "Buff chain", leafa_evolved = "Buff chain", kisuke_evolved = "Buff cover", homura_evolved = "Rotation (spaced)",
-    rukia_bankai_evolved = "Meter rotation", megumin_evolved = "Nuke at spot", femto_egg = "Sacrifice" }
+    rukia_bankai_evolved = "Meter rotation", megumin_evolved = "Nuke at spot", femto_egg = "Sacrifice", buddha_evolved = "Weapon form" }
+-- Buddha (Enlightened (Nirvana)): from upgrade 3 his active switches his weapon, staff -> scythe -> sword -> staff (live 2026-12-03; stat `primary_attack`
+-- buddha:one / two / three). Staff: attack every 3.4 s; Scythe: x1.5 slower; Sword: +50% damage and range, x2 slower.
+local FORMS = { "Staff", "Scythe", "Sword" }
 -- First load of this option: select all of them, which is what the old single toggle did for these units.
 if cfg.smart_units == nil then
     cfg.smart_units = {}
@@ -30,6 +33,12 @@ end
 if not cfg.smart_v2 then
     if cfg.smart == false then cfg.smart_units = {} end -- only an old config that had the global toggle off; a new install keeps every unit on
     cfg.smart, cfg.smart_v2 = true, true
+    Core.save_config()
+end
+-- Buddha's weapon form rule is on from the start too (it only switches when the chosen form is not the current one).
+if not table.find(FORMS, cfg.buddha_form) then cfg.buddha_form = "Staff" end
+if not cfg.form_v1 then
+    cfg.smart_units.buddha_evolved, cfg.form_v1 = true, true
     Core.save_config()
 end
 -- Explosion Mage's nuke is on from the start (the toggle on her page turns it off); saved configs predate her.
@@ -98,6 +107,10 @@ if Tabs then
             end })
         end
     end
+    local boom = Hub.Units and Hub.Units.box("megumin_evolved")
+    ;(boom or box):AddToggle("AbilityNukeAim", { Text = "Explosion Aim", Tooltip = "Aims the explosion at the biggest group of enemies in her range when she casts. Off = her own spot.", Default = cfg.nuke_aim ~= false, Callback = function(v) cfg.nuke_aim = v Core.save_config() end })
+    local bud = Hub.Units and Hub.Units.box("buddha_evolved")
+    ;(bud or box):AddDropdown("AbilityBuddhaForm", { Text = "Buddha Weapon", Tooltip = "The weapon Smart Auto Ability keeps every Buddha in. Staff attacks fastest, Sword hits 50% harder and reaches 50% further but attacks half as often. Works from upgrade 3.", Values = FORMS, Default = cfg.buddha_form, Callback = function(v) cfg.buddha_form = v Core.save_config() end })
     local shadow = Hub.Units and Hub.Units.box("homura_evolved")
     ;(shadow or box):AddSlider("AbilityGap", { Text = "Shadowgirl Min Gap (s)", Tooltip = "The shortest wait between two of her time stops, so the next one does not land on enemies that cannot be stopped again yet. 12 = her 4 s stop + 8 s immunity. Lower it to stop more often.", Default = cfg.gap, Min = 0, Max = 30, Rounding = 1, Callback = function(v) cfg.gap = v Core.save_config() end })
 end
@@ -479,17 +492,42 @@ end
 local NUKE_ID = "megumin_evolved"
 local nukeAt, nukeOk, nukeFails = {}, {}, {} -- model -> os.clock() of the last try / accepted count / refused count (logging is capped)
 local UnitCore
+-- Explosion Aim (CartiHub parity, 2026-12-03): instead of her own feet the spot goes where the most enemies stand inside her range right now (live: her active
+-- is `megumin:explosion_site`, unlocks at upgrade 6, cooldown 60 s; the server accepted a spot and snapped its height). Falls back to her own spot with no enemy
+-- in range. shortcut: AIM_R (how far around a candidate an enemy counts) is a guess, her blast radius is not in the client data; measure it, then set it.
+local AIM_R = 10
 local function nukeSpot(u)
     UnitCore = UnitCore or Game.loader().load_core_service(script, "UnitServiceCore")
     local fg = u._stats:FindFirstChild("formation_goal")
     local goal = fg and fg.Value or u:GetPivot()
-    return Vector3.new(goal.Position.X, UnitCore.get_ground(u, goal).Y, goal.Position.Z)
+    local own = Vector3.new(goal.Position.X, UnitCore.get_ground(u, goal).Y, goal.Position.Z)
+    if cfg.nuke_aim == false then return own end
+    local range = u._stats:FindFirstChild("range") and u._stats.range.Value or 18
+    local foes = {}
+    for _, e in workspace._UNITS:GetChildren() do
+        local es = e:FindFirstChild("_stats")
+        local owner = es and es:FindFirstChild("player")
+        if owner and owner.Value == nil then
+            local h = e:FindFirstChildOfClass("Humanoid")
+            local p = e:GetPivot().Position
+            if (not h or h.Health > 0) and (Vector3.new(p.X, 0, p.Z) - Vector3.new(own.X, 0, own.Z)).Magnitude <= range then table.insert(foes, Vector3.new(p.X, own.Y, p.Z)) end
+        end
+    end
+    local best, bestN, bestD = own, 0, math.huge
+    for _, c in foes do
+        local n = 0
+        for _, f in foes do if (Vector3.new(f.X, 0, f.Z) - Vector3.new(c.X, 0, c.Z)).Magnitude <= AIM_R then n += 1 end end
+        local d = (Vector3.new(c.X, 0, c.Z) - Vector3.new(own.X, 0, own.Z)).Magnitude
+        if n > bestN or (n == bestN and d < bestD) then best, bestN, bestD = c, n, d end
+    end
+    return best
 end
 local function runNuke()
     for _, u in workspace._UNITS:GetChildren() do
         local st = u:FindFirstChild("_stats")
         local owner = st and st:FindFirstChild("player")
         if owner and owner.Value == LP and st:FindFirstChild("id") and st.id.Value == NUKE_ID
+            and st:FindFirstChild("active_attack") and st.active_attack.Value ~= "nil" and st.active_attack.Value ~= "" -- her active unlocks with an upgrade (live: still "nil" at upgrade 5)
             and os.clock() - (nukeAt[u] or -99) >= 5 and ready(u) then
             nukeAt[u] = os.clock()
             local ok, spot = pcall(nukeSpot, u)
@@ -617,6 +655,21 @@ local function runSacrifice()
     if pick then pcall(Game.invoke, "upgrade_unit_ingame", pick) end -- refused for money costs nothing: tried again next second
 end
 
+-- Weapon form (Buddha): each cast moves to the next weapon, so the copies that are not in the chosen form get one cast per pass (1.5 s apart, his
+-- active cooldown is 0.9 s) until `primary_attack` says the form is right.
+local formAt = {}
+local function runForm(units)
+    local want = table.find(FORMS, cfg.buddha_form) or 1
+    for _, u in units do
+        local pa = u._stats:FindFirstChild("primary_attack")
+        local cur = pa and ({ ["buddha:one"] = 1, ["buddha:two"] = 2, ["buddha:three"] = 3 })[pa.Value]
+        if cur and cur ~= want and os.clock() - (formAt[u] or -99) >= 1.5 and ready(u) then
+            formAt[u] = os.clock()
+            cast(u, "weapon form")
+        end
+    end
+end
+
 -- One pass over our units. The whole pass is protected: an error outside the per-unit pcall used to end
 -- this loop for the rest of the match with nothing logged (Elfy never cast, 2026-10-25).
 local function pass()
@@ -638,6 +691,10 @@ local function pass()
         local ok, err = pcall(function()
             if id == NUKE_ID then return end -- only the nuke rule casts her: a cast without a spot is refused
             if id == GRIFFIN then return end -- only the Sacrifice rule casts him: a cast throws away whatever stands in his range
+            if id == "buddha_evolved" then -- every cast changes his weapon: only the form rule casts him
+                if smartOn(id) then runForm(units) end
+                return
+            end
             if smartOn(id) then
                 local rule = SMART[id]
                 if rule == "Buff chain" then runChain(id, units)

@@ -527,6 +527,7 @@ local function try(mode)
     if not ok then Core.log("ERROR joiner", mode, plan) return false end
     if not plan then return false, why end
     planLevel = plan.level
+    if Hub.Cycle then pcall(Hub.Cycle.mark, mode) end -- Cycle Farmer: this match counts toward the step
     if plan.mm and cfg[mode].mm then
         equipTeam(mode)
         Core.log("joiner", mode, "matchmaking", plan.mm)
@@ -620,19 +621,23 @@ if Hub.mode == "lobby" then
     cfg.mmAt = nil -- back in the lobby: the last match is over
     task.spawn(function()
         task.wait(cfg.cooldown)
+        for _ = 1, 60 do if Hub.Cycle then break end task.wait(0.5) end -- the Cycle Farmer module loads after this one
         while alive() do
             -- Summons, shops, stars and claims finish first (Lobby.hold), so a join does not cut a summon short.
-            local hold = Hub.Lobby and Hub.Lobby.hold and Hub.Lobby.hold()
-            for _, mode in (hold and {} or order()) do
+            local hold = (Hub.Lobby and Hub.Lobby.hold and Hub.Lobby.hold()) or (Hub.Takedown and Hub.Takedown.busy)
+            -- Cycle Farmer: only the current step's mode is tried, whatever the per-mode switches say.
+            local cyc = Hub.Cycle and Hub.Cycle.active()
+            for _, mode in (hold and {} or cyc and { cyc } or order()) do
                 -- Party farming, Follow Host: this account joins the host's pad instead of making its own.
                 if Hub.Party and Hub.Party.following() then break end
-                if cfg[mode].enable and (backoff[mode] or 0) < os.clock() then
+                if (cyc or cfg[mode].enable) and (backoff[mode] or 0) < os.clock() then
                     -- An error in a remote or a pad value used to end this loop for the whole lobby visit, with nothing in the hub log.
-                    local ok, started = xpcall(try, debug.traceback, mode)
+                    local ok, started, why = xpcall(try, debug.traceback, mode)
                     if not ok then
                         Core.log("ERROR joiner", mode, started)
                         backoff[mode] = os.clock() + 30
                     elseif started then backoff[mode] = os.clock() + 60 break end
+                    if cyc and ok then pcall(Hub.Cycle.report, started, why) end
                 end
             end
             task.wait(3)
@@ -783,6 +788,7 @@ if Tabs then
 end
 
 Joiner.modes, Joiner.highest, Joiner.unlocked = modes, highest, unlocked
+Joiner.mode_names, Joiner.mode_keys = MODE_NAMES, MODES -- the Cycle Farmer steps use the same mode names
 -- False for a Misty Village stage the village clock has closed (the relic planner skips it).
 Joiner.mistyWant = mistyWant
 Joiner.ignoredMod = ignoredMod -- read from the executor to check the rotation and the Ignore Modifiers setting

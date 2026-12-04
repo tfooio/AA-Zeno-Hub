@@ -48,8 +48,19 @@ local PRIORITY = { "swordsmith_whetstone", "swordsmith_war_drum", "swordsmith_su
 local TRAPS = { swordsmith_spike_trap = true, swordsmith_barricade = true }
 if cfg.placeTraps == nil then cfg.placeTraps = false end
 if cfg.placeShrines == nil then cfg.placeShrines = false end
+if cfg.placeDay == nil then cfg.placeDay = true end
 local RANK = {}
 for i, id in PRIORITY do RANK[id] = i end
+-- Defenses per stage: cfg.stageDef[stage key] = { defense id = true }; no entry = every Defense is allowed there.
+cfg.stageDef = cfg.stageDef or {}
+local STAGE_TITLES = { day = "Day Stage", night = "Night Stage", blood = "Blood Moon", tower = "Misty Tower" }
+local function stageKeyOf(id)
+    return id == "swordsmith_day" and "day" or id == "swordsmith_night" and "night" or id == "swordsmith_blood_moon" and "blood" or "tower"
+end
+local function stageAllows(key, defId)
+    local set_ = cfg.stageDef[key]
+    return set_ == nil or set_[defId] == true
+end
 -- Auto Buy list (user, 2026-11-22): which Defenses the shop buys. A short type tag sits next to the name, rarity and price (shop price = GameplaySettings.DEFENSE_PRICES
 -- by rarity: Rare 150, Epic 300, Legendary 600, Mythic 1,200, Secret 2,000). Default: the buffs and the incense on, traps and shrines off.
 local DEFENSE_TYPE = { swordsmith_whetstone = "Damage buff", swordsmith_war_drum = "Speed buff", swordsmith_sun_lamp = "Damage buff", swordsmith_watchtower = "Range buff",
@@ -222,8 +233,27 @@ if Tabs and Tabs.Misty then
         end
     end)
     def:AddToggle("MistyPlace", { Text = "Auto Place Defenses", Tooltip = "Places your buff Defenses (Whetstone, War Drum, Sun Lamp, Watchtower, Ore Cart) and the Wisteria Incense where your units stand. Traps and shrines have their own switches below.", Default = cfg.place, Callback = set("place") })
+    def:AddToggle("MistyPlaceDay", { Text = "Place Defenses in the Day Stage", Tooltip = "Off keeps your Defenses out of the Day Stage, so they wear out less and need fewer repairs.", Default = cfg.placeDay, Callback = set("placeDay") })
     def:AddToggle("MistyPlaceTraps", { Text = "Auto Place Traps", Tooltip = "Also places the Spike Trap and the Bamboo Barricade on the enemy path. They wear out as enemies cross them.", Default = cfg.placeTraps, Callback = set("placeTraps") })
     def:AddToggle("MistyPlaceShrines", { Text = "Auto Place Shrines", Tooltip = "Also places the demon shrines at night (enemies get stronger, every kill gives more Dawn Coins).", Default = cfg.placeShrines, Callback = set("placeShrines") })
+    -- Defenses per stage (CartiHub parity, 2026-12-03): which Defenses Auto Place may put down in each stage; the switches above still apply on top.
+    local items = Game.data("Items")
+    local names, idOf = {}, {}
+    for _, id in PRIORITY do
+        local n = items[id] and items[id].name or id
+        table.insert(names, n) idOf[n] = id
+    end
+    for _, key in { "day", "night", "blood", "tower" } do
+        local title = STAGE_TITLES[key]
+        local chosen = {}
+        for _, n in names do if stageAllows(key, idOf[n]) then table.insert(chosen, n) end end
+        def:AddDropdown("MistyDef_" .. key, { Text = "Defenses: " .. title, Tooltip = "Which Defenses Auto Place Defenses may put down in " .. title .. " stages. All ticked = all of them.", Values = names, Multi = true, Default = chosen, Callback = function(v)
+            local set_ = {}
+            for n, on in v do if on and idOf[n] then set_[idOf[n]] = true end end
+            cfg.stageDef[key] = set_
+            Core.save_config()
+        end })
+    end
 end
 
 ------------------------------------------------------------------ lobby
@@ -616,13 +646,14 @@ task.spawn(function()
         task.wait(2)
         local s = session()
         local started = workspace:FindFirstChild("_DATA") and workspace._DATA.GameStarted.Value
-        if cfg.place and started and not workspace._DATA.GameFinished.Value and s and type(s.defense_units) == "table" and #lanes > 0 then
+        if cfg.place and (cfg.placeDay or LD.id ~= "swordsmith_day") and started and not workspace._DATA.GameFinished.Value and s and type(s.defense_units) == "table" and #lanes > 0 then
             local list = {}
             for _, d in s.defense_units do
                 local night = DEFENSES[d.item_id] and DEFENSES[d.item_id].night_only
                 local allowed = night and cfg.placeShrines or TRAPS[d.item_id] and cfg.placeTraps or not night and not TRAPS[d.item_id]
                 -- A buff (aura) Defense needs units to cover: wait for three of ours to stand, or wave 4 (a short lineup), before it goes down.
                 if allowed and not night and not TRAPS[d.item_id] and DEFENSES[d.item_id].aura and #ownPositions() < 3 and workspace._wave_num.Value < 4 then allowed = false end
+                if allowed and not stageAllows(stageKeyOf(LD.id), d.item_id) then allowed = false end
                 if allowed and not never[d.item_id] and not d.placed and (d.d or 1) > 0 and (not night or LD._night) and (nextTry[d.unit_uuid] or 0) < os.clock() then table.insert(list, d) end
             end
             table.sort(list, function(a, b) return (RANK[a.item_id] or 99) < (RANK[b.item_id] or 99) end)

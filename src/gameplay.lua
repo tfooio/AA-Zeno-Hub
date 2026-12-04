@@ -15,7 +15,7 @@ local defaults = {
     sell = { enable = false, wave = 0, types = {} },
     sell_farm = { enable = false, wave = 0, types = {} },
     leave = { enable = false, wave = 0 },
-    black_screen = false, performance_mode = false, place_anywhere = true,
+    black_screen = false, performance_mode = false, place_anywhere = true, freeze_anim = false,
     modifier = { enable = false, rank = {}, cap = {} },
 }
 for k, v in defaults do if cfg[k] == nil then cfg[k] = v end end
@@ -28,6 +28,13 @@ local Gameplay = {}
 -- FPS Limit (competitor parity, 2026-11-10): lobby and match; 0 leaves the executor's own cap alone.
 local function fpsCap(v) if setfpscap then pcall(setfpscap, v) end end
 if (cfg.fps_cap or 0) > 0 then fpsCap(cfg.fps_cap) end
+-- The cap was seen to stop after a reload or a focus change (CartiHub fixed the same): put it back every 30 s.
+task.spawn(function()
+    while env.ZenoHub == Hub do
+        task.wait(30)
+        if (cfg.fps_cap or 0) > 0 then fpsCap(cfg.fps_cap) end
+    end
+end)
 
 -- Modifier cards in Nousigi's default priority (1 = picked first); rank/cap per card in cfg.modifier.
 local CARDS = { "Yen I", "Yen II", "Yen III", "Active Cooldown I", "Active Cooldown II", "Active Cooldown III",
@@ -168,12 +175,51 @@ local function setRendering(on)
     RunService:Set3dRenderingEnabled(on)
     backdrop.Enabled = not on
 end
+-- Black Screen extras (CartiHub parity, 2026-12-01): the match clock, the wave and Auto Play's last action on the black backdrop.
+local info = Instance.new("TextLabel")
+info.Size, info.Position, info.BackgroundTransparency = UDim2.new(1, -40, 0, 70), UDim2.fromOffset(20, 20), 1
+info.Font, info.TextSize, info.TextColor3 = Enum.Font.Code, 18, Color3.fromRGB(200, 200, 210)
+info.TextXAlignment, info.TextYAlignment, info.Text = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, ""
+info.Parent = frame
+if MATCH then
+    task.spawn(function()
+        local t0, was = os.clock(), false
+        while env.ZenoHub == Hub do
+            task.wait(1)
+            local data, wave = workspace:FindFirstChild("_DATA"), workspace:FindFirstChild("_wave_num")
+            local started = data and data:FindFirstChild("GameStarted")
+            if started and started.Value and not was then t0 = os.clock() end -- a seamless replay starts the clock again
+            was = started and started.Value or false
+            if backdrop.Enabled then
+                local s = math.floor(os.clock() - t0)
+                info.Text = ("Match %d:%02d   Wave %s\nAuto Play: %s"):format(s // 60, s % 60, wave and tostring(wave.Value) or "-", Hub.AutoPlay and Hub.AutoPlay.last or "-")
+            end
+        end
+    end)
+end
 local function blackScreen(on) if MATCH or not on then setRendering(not on) end end
 table.insert(Hub.connections, UIS.InputBegan:Connect(function(input, processed)
     if MATCH and cfg.black_screen and not processed and input.UserInputType == Enum.UserInputType.MouseButton2 then
         setRendering(not rendering)
     end
 end))
+-- Freeze Unit Animations (CartiHub parity, 2026-12-01): stops the animation tracks of every unit and enemy model, on this screen only. Match only.
+-- UNVERIFIED live: the game's own attack code may wait on an animation event; check one wave with it on.
+if MATCH then
+    task.spawn(function()
+        while env.ZenoHub == Hub do
+            task.wait(1.5)
+            local folder = cfg.freeze_anim and workspace:FindFirstChild("_UNITS")
+            for _, m in folder and folder:GetChildren() or {} do
+                local hum = m:FindFirstChildOfClass("Humanoid")
+                local animator = hum and hum:FindFirstChildOfClass("Animator") or m:FindFirstChildWhichIsA("Animator", true)
+                if animator then
+                    for _, t in animator:GetPlayingAnimationTracks() do pcall(t.Stop, t, 0) end
+                end
+            end
+        end
+    end)
+end
 local function restoreAll()
     setRendering(true)
 end
@@ -233,6 +279,8 @@ if Tabs then
     perf:AddSlider("FpsCap", { Text = "FPS Limit", Tooltip = "Caps the frame rate in the lobby and in matches, to save power on idle accounts. 0 = leave the executor's setting alone.", Default = cfg.fps_cap or 0, Min = 0, Max = 240, Rounding = 0, Callback = set(cfg, "fps_cap", fpsCap) })
     perf:AddToggle("PerfMode", { Text = "Performance Mode", Tooltip = "Match only. Cuts lag: destroys map decor, textures, effects and lights, plain materials, lowest quality, hides enemy models and shows your own units as colored blocks (still clickable). Only ground, hills and paths stay. Cannot be undone mid-match: off applies next match.", Default = cfg.performance_mode, Callback = set(cfg, "performance_mode", omega) })
     perf:AddToggle("PerfBlackScreen", { Text = "Black Screen (right-click shows the game)", Tooltip = "Match only. Turns 3D rendering off to save power. While it is on, right-click to bring the picture back or hide it again.", Default = cfg.black_screen, Callback = set(cfg, "black_screen", blackScreen) })
+
+    perf:AddToggle("PerfFreezeAnim", { Text = "Freeze Unit Animations", Tooltip = "Match only. Stops the unit and enemy animations on your screen to save frames.", Default = cfg.freeze_anim, Callback = set(cfg, "freeze_anim") })
 
     local place = T:AddLeftGroupbox("Placement (match only)", "map-pin")
     place:AddToggle("PlaceAnywhere", { Text = "Place Anywhere", Tooltip = "Click-place units on the road and on top of other units. A click inside a copy of the same unit is moved 0.85 studs aside (the server refuses closer). Unit cap and money still apply.", Default = cfg.place_anywhere, Callback = set(cfg, "place_anywhere") })

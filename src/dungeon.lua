@@ -198,7 +198,14 @@ local function shop()
         if not best then break end
         Core.log("dungeon buy", best, "slot", bi, "money", money)
         -- A buy sent in the same second as the previous one was refused 24 times in 140 (logs 2026-10-25..11-29), and the item was never tried again.
-        if call("dungeon_buy_shop", bi) then bought[best] = true task.wait(0.5)
+        if call("dungeon_buy_shop", bi) then
+            bought[best] = true
+            -- coins spent this run, for the run summary webhook (loot = chest luck and loot items)
+            local price = math.ceil(core().ITEMS[best].cost * mult)
+            cfg.run_spent = (cfg.run_spent or 0) + price
+            if LOOT[best] then cfg.run_loot_spent = (cfg.run_loot_spent or 0) + price end
+            Core.save_config()
+            task.wait(0.5)
         else
             fails[best] = (fails[best] or 0) + 1
             if fails[best] >= 3 then bought[best] = true end
@@ -312,7 +319,10 @@ local function chests(d)
         for _, c in conns do c:Disconnect() end
         -- one record per run: the chest log file, the webhook, and a marker so the lobby can report what the inventory gained
         local rec = { kind = "opened", date = os.date("!%Y-%m-%dT%H:%M:%SZ"), user = game:GetService("Players").LocalPlayer.Name, depth = depth(),
-            normal = normal0, rare = rare0, luck = luck, items = itemIds, keys_before = keysBefore, keys_after = keyCount(), events = events }
+            normal = normal0, rare = rare0, luck = luck, items = itemIds, keys_before = keysBefore, keys_after = keyCount(), events = events,
+            item_names = {},lives = d.selected_next and d.selected_next.lives, coins_left = ((data() or {})._resources or d._resources or {}).money, spent = cfg.run_spent or 0, loot_spent = cfg.run_loot_spent or 0 }
+        for i, id in itemIds do local it = core().ITEMS[id] rec.item_names[i] = it and it.name or id end
+        cfg.run_spent, cfg.run_loot_spent = nil, nil
         local lines = {}
         for id, n in tally.items do table.insert(lines, ("%s x%d"):format(id, n)) end
         for r, n in tally.res do table.insert(lines, ("%s x%d"):format(r, n)) end
@@ -394,7 +404,7 @@ function Dungeon.next_room(noStart)
             if noStart then return nil, "run finished" end
             if not cfg.start then return nil, "not started" end
             if not call("dungeon_start") then backoff = os.clock() + 15 return nil, "start refused" end
-            cfg.run_lost = nil
+            cfg.run_lost, cfg.run_spent, cfg.run_loot_spent = nil, nil, nil
         else
             local c, desc = pick(d)
             if not c then return nil, "no rooms" end

@@ -108,6 +108,8 @@ function Match.finish_chain(victory)
         local ok, want = pcall(Hub.Lobby.want_lobby)
         if ok and want then return { { "teleport_back_to_lobby" } } end
     end
+    -- Cycle Farmer: the step has its wins, back to the lobby for the next one.
+    if Hub.Cycle and Hub.Cycle.want_lobby() then return { { "teleport_back_to_lobby" } } end
     -- Summer multi farm, member account: the party owner picks Replay / Lobby (only the owner gets the buttons), the party follows.
     if Hub.Summer and Hub.Summer.member() then return {} end
     -- Party farming, follower account: the host picks Replay / next portal and the party follows; a refused call would only fall through to Lobby.

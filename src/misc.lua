@@ -41,10 +41,11 @@ function Misc.rejoin(reason)
     Core.log("rejoin:", reason)
     Core.save_config()
     task.spawn(function()
-        for _ = 1, 10 do
+        -- every 15 s for 10 minutes (a failed teleport leaves the error prompt up and the game does not retry by itself)
+        for _ = 1, 40 do
             if not alive() then return end
             pcall(TeleportService.Teleport, TeleportService, LOBBY_PLACE, LP)
-            task.wait(10)
+            task.wait(15)
         end
         leaving = false
     end)
@@ -200,6 +201,8 @@ local function showButton(v)
 end
 ui:AddToggle("UIButton", { Text = "Display Toggle UI Button", Tooltip = "A draggable on-screen button that shows or hides this window.", Default = cfg.ui_button, Callback = function(v) cfg.ui_button = v Core.save_config() showButton(v) end })
 if cfg.ui_button then showButton(true) end
+ui:AddToggle("UINative", { Text = "Game-Style Window", Tooltip = "The hub window drawn from the game's own Settings window instead of the Obsidian one. Applies on the next reload; if it fails to build, the Obsidian window is used.", Default = Core.config.ui and Core.config.ui.native or false,
+    Callback = function(v) Core.config.ui = Core.config.ui or {} Core.config.ui.native = v Core.save_config() end })
 ui:AddButton({ Text = "Unload Hub (double-click)", Risky = true, Tooltip = "Stops every loop and removes this window until the next teleport or run.", DoubleClick = true, Func = function() Hub.unload() end })
 
 -- Settings > Failsafe
@@ -212,6 +215,13 @@ table.insert(Hub.connections, GuiService.ErrorMessageChanged:Connect(function()
         task.delay(3, Misc.rejoin, "error prompt: " .. msg)
     end
 end))
+-- ErrorMessageChanged fires once; when the retries above ran out (10 min) and the prompt is still up, start them again.
+task.spawn(function()
+    while alive() do
+        task.wait(30)
+        if cfg.auto_rejoin and not leaving and GuiService:GetErrorMessage() ~= "" then Misc.rejoin("error prompt still up") end
+    end
+end)
 
 -- Settings > Script Config. The file is hub.json (every module's options) without the webhook URL.
 local cfgBox = Tabs.Settings:AddRightGroupbox("Script Config", "file-json")
