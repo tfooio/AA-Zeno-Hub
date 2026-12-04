@@ -69,6 +69,7 @@ shell.Inner:ClearAllChildren()
 shell.Parent = gui
 local inner = shell.Inner
 corner(inner, 10)
+inner.ClipsDescendants = false -- the game's Inner clips: a dropdown popup reaching below the window was cut off (user, 2026-12-04)
 local close = shell.Title.Close
 
 -- The game's own button animation (GUIService.setup_button_full): UIScale 1.05 on hover, 0.85 on press, spring back. Its logic lives in client
@@ -345,6 +346,7 @@ local function addDropdown(box, id, o)
 
     local function open()
         closePopup()
+        tip.Visible = false -- the tooltip of the row would sit on top of the list
         local rows = {}
         local h = math.min(#obj.Values * 28 + (o.Searchable and 34 or 0) + 8, 260)
         local sc = scale.Scale
@@ -353,7 +355,11 @@ local function addDropdown(box, id, o)
         local w = math.max(bw, 200)
         local y = pos.Y + bh + 4
         local top, bottom = toContent(gui.AbsolutePosition), toContent(gui.AbsolutePosition + gui.AbsoluteSize)
-        if y + h > bottom.Y - 8 then y = math.max(top.Y + 8, pos.Y - h - 4) end
+        -- the side with more room wins and the list shrinks to fit it (the last rows ran off the screen); 24 at the bottom, not 8: the top bar inset makes the gui edge unreliable
+        local below, above = bottom.Y - 24 - y, pos.Y - 4 - (top.Y + 8)
+        if h > below then
+            if above > below then h = math.min(h, above) y = pos.Y - h - 4 else h = math.max(60, below) end
+        end
         local x = math.min(pos.X + bw - w, bottom.X - w - 8)
         local pop = new("Frame", { ZIndex = 100, BackgroundColor3 = C.bg, Position = UDim2.fromOffset(math.max(x, top.X + 8), y), Size = UDim2.fromOffset(w, h) }, content)
         corner(pop, 8) stroke(pop, C.grey)
