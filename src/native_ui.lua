@@ -30,6 +30,8 @@ local C = {
     bg = Color3.fromHex("0a0a0a"), panel = Color3.fromHex("121212"), row = Color3.fromHex("1a1a1a"), line = Color3.fromHex("1e1e1e"),
     grey = Color3.fromHex("3c3c3c"), on = Color3.fromHex("00f058"), off = Color3.fromHex("640000"), text = Color3.new(1, 1, 1), dim = Color3.fromHex("acacac"),
     risky = Color3.fromHex("a02020"),
+    -- Zeno purple (the launcher's): light, deep and a dark tint for fills
+    p1 = Color3.fromRGB(176, 96, 255), p2 = Color3.fromRGB(108, 36, 210), pDark = Color3.fromRGB(44, 22, 84), pLine = Color3.fromRGB(214, 170, 255),
 }
 
 local Library = { Options = {}, Toggles = {}, Unloaded = false, IsMobile = UIS.TouchEnabled and not UIS.KeyboardEnabled, Native = true }
@@ -53,6 +55,9 @@ local function label(parent, props)
     return new("TextLabel", props, parent)
 end
 local function strip(o, names) for _, n in names do local c = o:FindFirstChild(n) if c then c:Destroy() end end end
+-- the game's signature: white text with a black outline
+local function outline(l, th) return new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = th or 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }, l) end
+local function gradient(o, a, b, rot) return new("UIGradient", { Color = ColorSequence.new(a, b), Rotation = rot or 90 }, o) end
 
 -- ---- the window --------------------------------------------------------------------------------------------------------------------------------
 local gui = new("ScreenGui", { Name = "ZenoWindow", DisplayOrder = 12, ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, IgnoreGuiInset = false, Enabled = false }, PG)
@@ -71,6 +76,62 @@ local inner = shell.Inner
 corner(inner, 10)
 inner.ClipsDescendants = false -- the game's Inner clips: a dropdown popup reaching below the window was cut off (user, 2026-12-04)
 local close = shell.Title.Close
+
+-- Look (2026-12-04, user: "our current UI is boring ... take pieces from all the UI frames, mix it up, change colors, add glow"): the gold banner of the
+-- game's Collection / Store windows in Zeno purple over the Settings body, a purple glow and border, outlined text. Any failure leaves the plain window.
+local glowTpl = shell:FindFirstChild("EvolvedGlow")
+local glowHolder
+pcall(function()
+    -- glow: stacked rounded frames, each a little bigger and fainter (the game's halo image drew a hard line off the edge here)
+    local g = shell:FindFirstChild("EvolvedGlow")
+    if g then g.Visible = false end
+    -- a child draws above its parent, so the layers live in a holder beside the shell (fitWindow keeps its size in step)
+    glowHolder = new("Frame", { Name = "GlowHolder", BackgroundTransparency = 1, AnchorPoint = shell.AnchorPoint, Position = shell.Position, Size = shell.Size, ZIndex = 0 }, gui)
+    for i, l in { { 34, 0.94 }, { 24, 0.88 }, { 15, 0.78 }, { 7, 0.62 } } do
+        local f = new("Frame", { Name = "Glow" .. i, BackgroundColor3 = C.p1, BackgroundTransparency = l[2], BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, l[1] * 2, 1, l[1] * 2) }, glowHolder)
+        corner(f, 12 + l[1])
+    end
+    local st = shell:FindFirstChildWhichIsA("UIStroke")
+    if st then
+        st.Color, st.StrokeSizingMode, st.Thickness = C.pLine, Enum.StrokeSizingMode.FixedSize, 2
+        gradient(st, C.pLine, C.p2, 90)
+    end
+    local grid = PG:WaitForChild("collection", 5):WaitForChild("grid", 5)
+    local banner = grid.Banner:Clone()
+    for _, d in banner:GetDescendants() do if d:IsA("LuaSourceContainer") then d:Destroy() end end
+    strip(banner, { "SearchItem", "MoreFilters", "SortDropdown" })
+    banner.Name, banner.ZIndex = "ZenoBanner", 0
+    banner.AnchorPoint, banner.Position, banner.Size = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.02), UDim2.fromScale(1.02, 0.175)
+    local ttl = banner.Title
+    ttl.Visible, ttl.Text, ttl.AnchorPoint, ttl.Position, ttl.Size = true, "Zeno Hub", Vector2.new(0, 0.5), UDim2.fromScale(0.07, 0.5), UDim2.fromScale(0.4, 0.6)
+    ttl.TextXAlignment = Enum.TextXAlignment.Left
+    local ts = ttl:FindFirstChildWhichIsA("UIStroke")
+    if ts then ts.Color = Color3.fromRGB(40, 0, 80) end
+    if banner:FindFirstChild("TitleImage") then banner.TitleImage.Visible = false end
+    -- gold -> purple: the banner's own gradient, its glow strip and the halftone overlay
+    banner.ImageColor3 = Color3.new(1, 1, 1) -- the image is tinted yellow in the game and would turn purple to brown
+    local bg = banner:FindFirstChildWhichIsA("UIGradient")
+    if bg then bg.Color = ColorSequence.new(C.p1, C.p2) end
+    local deco = banner:FindFirstChild("BannerDecoGlow")
+    if deco then
+        deco.ImageColor3 = C.pLine
+        local dg = deco:FindFirstChildWhichIsA("UIGradient")
+        if dg then dg.Color = ColorSequence.new(C.pLine, C.p1) end
+    end
+    local ht = banner:FindFirstChild("BannerDecoHT")
+    local hg = ht and ht:FindFirstChildWhichIsA("UIGradient")
+    if hg then hg.Color = ColorSequence.new(Color3.new(1, 1, 1)) end
+    banner.Parent = shell
+    shell.Title.Title.Visible = false
+    shell.Title.BackgroundTransparency = 1
+    -- the red X sits on the banner's right end; the body starts below the banner
+    shell.Title.Close.Position = UDim2.new(1.0, 6, 0.5, -4)
+    inner.Position, inner.Size = UDim2.fromScale(0.5, 0.565), UDim2.fromScale(0.95, 0.85)
+    -- a faint purple fade from the top of the body instead of flat black
+    inner.BackgroundColor3 = Color3.new(1, 1, 1)
+    gradient(inner, Color3.fromRGB(30, 18, 54), Color3.fromRGB(10, 10, 14), 90)
+end)
 
 -- The game's own button animation (GUIService.setup_button_full): UIScale 1.05 on hover, 0.85 on press, spring back. Its logic lives in client
 -- modules that only act on the original buttons, so the clones repeat it. Returns the button's UIScale and the helpers the launcher reuses.
@@ -103,6 +164,7 @@ local function fitWindow()
     content.Size = UDim2.fromScale(1, 1) -- inner is a fraction of the shell: the shell itself is sized in screen pixels
     local w, h = math.min(SIZE.X * s, v.X - 40), math.min(SIZE.Y * s, v.Y - 60)
     shell.Size = UDim2.fromOffset(w, h)
+    if glowHolder then glowHolder.Size = shell.Size end
     content.Size = UDim2.fromOffset(w * inner.Size.X.Scale / s, h * inner.Size.Y.Scale / s)
 end
 fitWindow()
@@ -571,12 +633,15 @@ end
 
 local function newGroupbox(side, name, tab)
     local holder = new("Frame", { Name = name, BackgroundColor3 = C.panel, Size = UDim2.new(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 0 }, side)
-    corner(holder, 10) stroke(holder, C.line)
+    corner(holder, 10) stroke(holder, Color3.fromRGB(58, 40, 96))
     new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }, holder)
     new("UIPadding", { PaddingBottom = UDim.new(0, 6) }, holder)
     local head = new("TextButton", { LayoutOrder = 1, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30) }, holder)
-    label(head, { Size = UDim2.fromScale(1, 1), Text = name, TextSize = 18 })
-    local arrow = label(head, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(14, 14), Text = "v", TextSize = 12, TextColor3 = C.dim })
+    -- a purple header strip like the game's banners (the gradient sits on its own frame: on the label it would tint the text)
+    local strip_ = new("Frame", { Name = "Fill", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.new(1, -8, 1, -4), Position = UDim2.fromOffset(4, 2), ZIndex = 1 }, head)
+    corner(strip_, 8) gradient(strip_, C.p2, C.pDark, 0)
+    outline(label(head, { Size = UDim2.fromScale(1, 1), Text = name, TextSize = 18, ZIndex = 2 }), 1.5)
+    local arrow = label(head, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(14, 14), Text = "v", TextSize = 12, TextColor3 = C.text, ZIndex = 2 })
     local scroll = new("ScrollingFrame", { LayoutOrder = 2, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 0), ScrollBarThickness = 3, CanvasSize = UDim2.new(),
         AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y }, holder)
     local list = new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, scroll)
@@ -613,7 +678,7 @@ local function newTabbox(side, tab)
         for _, x in tb.Tabs do
             local on = x == t
             x.Body.Visible = on
-            x.Button.TextColor3 = on and C.on or C.dim
+            x.Button.TextColor3 = on and C.pLine or C.dim
         end
         t.Box:_fit()
     end
@@ -649,24 +714,36 @@ end
 -- ---- Window / tabs ------------------------------------------------------------------------------------------------------------------------------
 local Window = { MainFrame = shell, Tabs = {} }
 local activeTab
+-- one glow that follows the selected tab (the game's own halo image, cloned from the window's)
+local tabGlow
+if glowTpl then
+    tabGlow = glowTpl:Clone()
+    tabGlow.Visible = true -- the window's own copy is hidden
+    tabGlow.Name, tabGlow.ImageColor3, tabGlow.ImageTransparency, tabGlow.Size = "TabGlow", C.p1, 0.2, UDim2.new(1, 16, 1, 16)
+    tabGlow.AnchorPoint, tabGlow.Position, tabGlow.ZIndex = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), -1
+end
 local function showTab(t)
     if activeTab == t then return end
     activeTab = t
     for _, x in Window.Tabs do
         local on = x == t
         x.Frame.Visible = on
-        x.Button.BackgroundColor3 = on and C.grey or C.row
-        x._stroke.Color = on and C.on or C.line
+        x._grad.Color = on and ColorSequence.new(C.p1, C.p2) or ColorSequence.new(C.row, Color3.fromRGB(12, 12, 16))
+        x._stroke.Color = on and C.pLine or C.line
         x._stroke.Thickness = on and 2 or 1
+        if on and tabGlow then tabGlow.Parent = x.Button end
     end
     closePopup()
 end
 
 function Window:AddTab(name, icon)
-    local btn = new("TextButton", { LayoutOrder = #Window.Tabs + 1, Text = name, AutoButtonColor = false, BackgroundColor3 = C.row, TextColor3 = C.text, FontFace = FONT, TextSize = 16,
-        Size = UDim2.new(1, 0, 0, 34), BorderSizePixel = 0 }, sidebar)
-    corner(btn, 8)
-    local st = stroke(btn, C.line)
+    -- a gradient would tint the button's own text, so the fill is a frame behind a label of its own
+    local btn = new("TextButton", { LayoutOrder = #Window.Tabs + 1, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 34), BorderSizePixel = 0 }, sidebar)
+    local fill = new("Frame", { Name = "Fill", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 1 }, btn)
+    corner(fill, 8)
+    local st = stroke(fill, C.line)
+    local grad = gradient(fill, C.row, Color3.fromRGB(12, 12, 16), 90)
+    outline(label(btn, { Name = "Text", Text = name, TextSize = 16, Size = UDim2.fromScale(1, 1), ZIndex = 2 }), 1.5)
     local frame = new("Frame", { Name = name, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false }, body)
     local function side(x)
         local s = new("ScrollingFrame", { Name = x, BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.new(x == "Left" and 0 or 0.5, x == "Left" and 0 or 3, 0, 0), Size = UDim2.new(0.5, -3, 1, 0),
@@ -674,7 +751,7 @@ function Window:AddTab(name, icon)
         new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, s)
         return s
     end
-    local tab = { Name = name, Button = btn, Frame = frame, Sides = { side("Left"), side("Right") }, Groupboxes = {}, Tabboxes = {}, _stroke = st }
+    local tab = { Name = name, Button = btn, Frame = frame, Sides = { side("Left"), side("Right") }, Groupboxes = {}, Tabboxes = {}, _stroke = st, _grad = grad }
     function tab:AddLeftGroupbox(n) local g = newGroupbox(self.Sides[1], n, self) self.Groupboxes[n] = g return g end
     function tab:AddRightGroupbox(n) local g = newGroupbox(self.Sides[2], n, self) self.Groupboxes[n] = g return g end
     function tab:AddLeftTabbox() local t = newTabbox(self.Sides[1], self) table.insert(self.Tabboxes, t) return t end
