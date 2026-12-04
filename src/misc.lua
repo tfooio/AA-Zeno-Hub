@@ -201,7 +201,7 @@ local function showButton(v)
 end
 ui:AddToggle("UIButton", { Text = "Display Toggle UI Button", Tooltip = "A draggable on-screen button that shows or hides this window.", Default = cfg.ui_button, Callback = function(v) cfg.ui_button = v Core.save_config() showButton(v) end })
 if cfg.ui_button then showButton(true) end
-ui:AddToggle("UINative", { Text = "Game-Style Window", Tooltip = "The hub window drawn from the game's own Settings window instead of the Obsidian one. Applies on the next reload; if it fails to build, the Obsidian window is used.", Default = Core.config.ui and Core.config.ui.native or false,
+ui:AddToggle("UINative", { Text = "Game-Style Window", Tooltip = "The hub window drawn from the game's own Settings window instead of the Obsidian one. Applies on the next reload; if it fails to build, the Obsidian window is used.", Default = Core.config.ui and Core.config.ui.native ~= false,
     Callback = function(v) Core.config.ui = Core.config.ui or {} Core.config.ui.native = v Core.save_config() end })
 ui:AddButton({ Text = "Unload Hub (double-click)", Risky = true, Tooltip = "Stops every loop and removes this window until the next teleport or run.", DoubleClick = true, Func = function() Hub.unload() end })
 

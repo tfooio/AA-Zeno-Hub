@@ -27,7 +27,8 @@ end
 -- used for a while; any error in it falls back to Obsidian below (Settings > UI Control > "Game-Style Window", applied on the next reload).
 local cfgUI = Core.config.ui or {}
 Core.config.ui = cfgUI
-if cfgUI.native == nil then cfgUI.native = false end
+-- 2026-12-03 (user: "rejoining, it had the old ui"): on for every account; accounts that saved the old default (off) are switched once. Obsidian stays the fallback.
+if cfgUI.native == nil or not cfgUI.nativeOn then cfgUI.native, cfgUI.nativeOn = true, true end
 local TAB_LIST = {
     { "Lobby", "house" }, { "Joiner", "door-open" }, { "Macro", "play" }, { "Webhook", "webhook" }, { "Summer", "sun" }, { "Misty", "moon" }, { "Dungeon", "skull" },
     { "Game", "swords" }, { "Units", "sparkles" }, { "Auto Play", "bot", "AutoPlay" }, { "Misc", "ellipsis" }, { "Info", "info" }, { "Dungeon Info", "book-open", "DungeonInfo" },

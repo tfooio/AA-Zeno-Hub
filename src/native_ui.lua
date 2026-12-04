@@ -14,7 +14,8 @@ local function alive() return env.ZenoHub == Hub end
 
 -- The game's Settings window is the source of every piece; it exists a moment after the place loads.
 local SN
-for _ = 1, 40 do
+-- 30 s, not 10: a dungeon room (place 14229839966) had no settings_new for over 10 s after the load (log 2026-12-03 20:35, "using Obsidian"), and the fallback lasts the whole visit.
+for _ = 1, 120 do
     SN = PG:FindFirstChild("settings_new")
     if SN and SN:FindFirstChild("Outer") and SN.Outer:FindFirstChild("Inner") then break end
     task.wait(0.25)
@@ -197,7 +198,11 @@ local function addToggle(box, id, o)
     function obj:SetText(t) obj.Text = t row.Title.Text = t end
     obj.Value = o.Default and true or false
     draw(true)
-    btn.MouseButton1Click:Connect(function() obj:SetValue(not obj.Value) end)
+    -- The knob is an ImageButton on top of the pill (the game wires its clicks to the knob), so a click that lands on it never reaches the pill.
+    -- The knob moves under the cursor on every toggle, which is why spam clicks sometimes did nothing.
+    local function click() obj:SetValue(not obj.Value) end
+    btn.MouseButton1Click:Connect(click)
+    if knob:IsA("GuiButton") then knob.MouseButton1Click:Connect(click) end
     hint(row, o.Tooltip)
     if o.Disabled then btn.Active = false end
     return attach(box, obj, id)
