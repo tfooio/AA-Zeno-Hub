@@ -282,7 +282,9 @@ local function addSlider(box, id, o)
     local knob, fill = bar.UICircle, bar.BarColor
     strip(knob, { "UIAspectRatioConstraint" })
     knob.Size, knob.AnchorPoint = UDim2.fromOffset(14, 14), Vector2.new(0.5, 0.5)
-    local val = label(sb, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -2, 0.5, 0), Size = UDim2.new(0, 56, 1, 0), TextSize = 13, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
+    -- the value is a box: click it and type the number you want (user, 2026-12-04); the slider still drags
+    local val = new("TextBox", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -2, 0.5, 0), Size = UDim2.new(0, 56, 1, -6), BackgroundTransparency = 1, TextColor3 = C.text, FontFace = FONT,
+        TextSize = 13, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3, ClearTextOnFocus = false, BorderSizePixel = 0, Text = "" }, sb)
     local min, max, dec = o.Min or 0, o.Max or 100, o.Rounding or 0
     local obj = common({ Type = "Slider", Value = o.Default or min, Min = min, Max = max, Text = o.Text, _cb = o.Callback }, row)
     local function fmt(v)
@@ -321,7 +323,14 @@ local function addSlider(box, id, o)
         obj:SetValue(obj.Min + (obj.Max - obj.Min) * math.clamp((x - bar.AbsolutePosition.X) / w, 0, 1))
     end
     sb.InputBegan:Connect(function(i)
+        if i.Position.X >= val.AbsolutePosition.X then return end -- a click on the value box is for typing
         if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = true setFromX(i.Position.X) end
+    end)
+    val.Focused:Connect(function() val.Text = tostring(obj.Value) end)
+    val.FocusLost:Connect(function()
+        local n = tonumber((val.Text:gsub("[^%d%.%-]", "")))
+        if n then obj:SetValue(n) end
+        draw() -- back to the formatted value (also when the text was not a number)
     end)
     UIS.InputChanged:Connect(function(i)
         if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then setFromX(i.Position.X) end
