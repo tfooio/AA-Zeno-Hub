@@ -91,6 +91,14 @@ local function can_next(victory)
     return ld._is_actual_storymode and victory
         and L.load_core_service(script, "ProgressionServiceCore").get_next_story_level(ld.id) ~= nil
 end
+-- True when this match is a Misty Tower floor and the floor above it exists (the game shows "Next Floor" only then).
+local function next_tower_floor()
+    local L = Game.loader()
+    local ok, E = pcall(L.load_core_service, script, "EventTowerServiceCore")
+    if not ok or not E then return false end
+    local ok2, world, floor = pcall(E.get_floor_of_level, L.LevelData)
+    return ok2 and floor and E.get_floor_level_id(world, floor + 1) ~= nil or false
+end
 local function can_replay(victory)
     local L = Game.loader()
     local ld = L.LevelData
@@ -141,7 +149,9 @@ function Match.finish_chain(victory)
     if Game.loader().LevelData._gamemode == "infinite_tower" and (victory and cfg.next or not victory and cfg.replay) then
         table.insert(chain, { "request_start_infinite_tower_from_game" })
     end
-    if cfg.replay and check(can_replay) then table.insert(chain, { "set_game_finished_vote", "replay" }) end
+    -- Misty Tower: the end screen's "Next Floor" button is the replay vote (EventTowerServiceCore, read from the client code), so Auto Next sends it too
+    -- while a next floor exists. Before this only Auto Replay moved up the floors (friends' report, 2026-12-06).
+    if (cfg.replay or (cfg.next and victory and next_tower_floor())) and check(can_replay) then table.insert(chain, { "set_game_finished_vote", "replay" }) end
     -- Portals: the game's end screen asks you to pick the next portal ("Pick Next Portal"); the Joiner's Select Portal list does that.
     if cfg.replay and Hub.Joiner then
         local ok, uuid = pcall(Hub.Joiner.next_portal)
