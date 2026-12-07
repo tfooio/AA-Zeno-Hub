@@ -737,6 +737,7 @@ local function rule(slot) -- place cap, upgrade cap (Auto Play: 0 = as many / ma
     -- user, 2026-11-02: every unit but the buffers gets its most placements (Somber / Osaragi, a bleed unit, caps at 4 itself); the support
     -- slots (2 Rukia, 3 bleed unit) are upgraded once the carries are done
     if slot == 2 or slot == 3 then return 0, -1 end
+    if id == "goku_ssj3_evolved" or id == "vegeta_majin_evolved" then return 0, 7 end -- the fusion unlocks at 7 of 8, the last level is wasted yen
     return 0, 0
 end
 

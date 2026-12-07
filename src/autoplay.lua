@@ -308,7 +308,7 @@ if Tabs then
     local adv = Tabs.AutoPlay:AddRightTabbox()
     local a1 = adv:AddTab("Behavior")
     a1:AddToggle("AutoPlayOpening", { Text = "Smart Opening", Tooltip = "When your first unit is too expensive, place farm units first instead of waiting.", Default = cfg.opening, Callback = set("opening") })
-    ;((Hub.Units and Hub.Units.box("vegito")) or a1):AddToggle("AutoPlayFuse", { Text = "Auto Fuse Vegito", Tooltip ="With Carrot (Ultra) and Vego (Mage II) both on the hotbar: upgrades them only to level 7, casts the fusion on the better one (stat potentials, level, relic), then upgrades the Fused Hero to its maximum.", Default = cfg.fuse, Callback = set("fuse") })
+    ;((Hub.Units and Hub.Units.box("vegito")) or a1):AddToggle("AutoPlayFuse", { Text = "Auto Fuse Vegito", Tooltip ="With Carrot (Ultra) and Vego (Mage II) both on the hotbar: casts the fusion on the right one (stat potentials, level, relic) once both are ready. Upgrading is left to Auto Upgrade.", Default = cfg.fuse, Callback = set("fuse") })
     local fb = (Hub.Units and Hub.Units.box("vegito")) or a1
     fb:AddDropdown("AutoPlayFuseOn", { Text = "Fuse On", Tooltip = "Which unit casts the fusion: the stronger one (better stats), Carrot or Vego.", Values = { "Better One", "Carrot", "Vego" }, Default = cfg.fuse_on, Callback = set("fuse_on") })
     fb:AddToggle("AutoPlayFuseSoar", { Text = "Only Fuse on Maps Without Soar Enemies", Tooltip = "Skips the fusion for the round once a Soaring enemy shows up.", Default = cfg.fuse_nosoar, Callback = set("fuse_nosoar") })
@@ -848,9 +848,9 @@ do
 end
 
 -- Auto Fuse (docs/features/summer-update.md, verified 2026-11-01): Carrot and Vego get their fusion ability at upgrade 7 of 8, and
--- the cast on either one returns true only when both are ready. They are capped at 7 (the last upgrade is wasted yen) and the cast
--- goes to the better unit first (stat potentials, level, relic). Vegito (not on the hotbar) is then upgraded by upgradeList.
-local FUSE_CARROT, FUSE_VEGO, FUSE_LEVEL = "goku_ssj3_evolved", "vegeta_majin_evolved", 7
+-- the cast on either one returns true only when both are ready; it goes to the better unit first (stat potentials, level, relic).
+-- Auto Fuse only casts (user, 2026-12-07): upgrading Carrot, Vego and Vegito (not on the hotbar) is upgradeList's job, by the normal limits.
+local FUSE_CARROT, FUSE_VEGO = "goku_ssj3_evolved", "vegeta_majin_evolved"
 -- Only Fuse on Maps Without Soar Enemies: once an enemy in the match shows a "soar" attribute or tag the fusion is off for the rest of the round.
 -- UNVERIFIED live: the client dump has no field that names a Soaring enemy, so this scans every attribute and tag name for "soar" (check: print them on a Sky Portal enemy).
 local soarSeen = false
@@ -1343,7 +1343,6 @@ local function upgradeList(units)
             local st = u._stats
             local lvl, max = st.upgrade.Value, st.max_upgrade.Value
             local goal = lim > 0 and math.min(lim, max) or max
-            if (st.id.Value == FUSE_CARROT or st.id.Value == FUSE_VEGO) and fuseOn() then goal = math.min(goal, FUSE_LEVEL) end
             if lvl < goal then
                 local def = extra or hb[slot].def
                 local step = def.upgrade and def.upgrade[lvl + 1]
@@ -1361,10 +1360,8 @@ local function upgradeList(units)
                 -- only a farm upgrade that cannot pay back before the last wave is skipped; a level that slows a unit still counts (range, new attacks)
                 -- An unlisted unit (Vegito) needs a real upgrade price: Erwin's scouts (aot_generic) have levels but no cost data and every try is refused (2810 lines in one Hunt).
                 if (not extra or cost > 0) and not (farm and value < 0) then
-                    -- Auto Fuse: Carrot, Vego (up to 7) and the Fused Hero come right after the farms, whatever the method.
-                    local id = st.id.Value
-                    local prio = (id == FUSE_CARROT or id == FUSE_VEGO or id == "vegito") and fuseOn()
-                    table.insert(list, { unit = u, slot = slot, id = id, lvl = lvl, cost = cost, late = lim == -1, farm = cfg.focus_farm and farm, isfarm = farm, prio = prio, value = value })
+                    -- user, 2026-12-07: Auto Fuse only casts the fusion; Carrot, Vego and Vegito are upgraded like any other unit, by these limits and this method.
+                    table.insert(list, { unit = u, slot = slot, id = st.id.Value, lvl = lvl, cost = cost, late = lim == -1, farm = cfg.focus_farm and farm, isfarm = farm, value = value })
                 end
             end
         end
@@ -1372,8 +1369,8 @@ local function upgradeList(units)
     local method = cfg.method
     table.sort(list, function(a, b)
         if a.late ~= b.late then return b.late end
-        local ta = (a.farm or (method == METHODS[1] and a.isfarm)) and 0 or a.prio and 1 or 2
-        local tb = (b.farm or (method == METHODS[1] and b.isfarm)) and 0 or b.prio and 1 or 2
+        local ta = (a.farm or (method == METHODS[1] and a.isfarm)) and 0 or 1
+        local tb = (b.farm or (method == METHODS[1] and b.isfarm)) and 0 or 1
         if ta ~= tb then return ta < tb end
         if method == METHODS[1] then -- farms first, then the cheapest
             if a.isfarm ~= b.isfarm then return a.isfarm end
@@ -1401,17 +1398,6 @@ end
 local function pickUpgrade(list, money, rate)
     local first = list[1]
     if not first or money >= first.cost then return first end
-    if first.prio and (first.cost - money) / rate <= 20 then return first end -- save up for the fusion path instead of buying cheaper units first
-    -- Carrot and Vego to level 7 come before every other unit (user, 2026-11-03: a Hunt upgraded Rukia and Berserker while they sat at 3 to 6): while one of
-    -- them is below the fusion level only farms and the pair itself are bought, however far off the next level is.
-    if fuseOn() then
-        local pending
-        for _, e in list do if e.prio and (e.id == FUSE_CARROT or e.id == FUSE_VEGO) then pending = true break end end
-        if pending then
-            for _, e in list do if money >= e.cost and (e.isfarm or e.prio) then return e end end
-            return first
-        end
-    end
     if cfg.method == METHODS[4] then -- Custom order: One at a time waits for the first unit, otherwise the first affordable in the list's order
         if not cfg.upgrade_one then for _, e in list do if money >= e.cost then return e end end end
         return first

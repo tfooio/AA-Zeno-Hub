@@ -16,9 +16,9 @@ local Abilities = {}
 local function alive() return env.ZenoHub == Hub end
 
 -- The units a smart rule is built for, in dropdown order, and the rule each uses.
-local SMART_ORDER = { "erwin", "wendy", "leafa_evolved", "kisuke_evolved", "homura_evolved", "rukia_bankai_evolved", "megumin_evolved", "femto_egg", "buddha_evolved" }
+local SMART_ORDER = { "erwin", "wendy", "leafa_evolved", "kisuke_evolved", "homura_evolved", "rukia_bankai_evolved", "megumin_evolved", "femto_egg", "buddha_evolved", "enel_evolved" }
 local SMART = { erwin = "Buff chain", wendy = "Buff chain", leafa_evolved = "Buff chain", kisuke_evolved = "Buff cover", homura_evolved = "Rotation (spaced)",
-    rukia_bankai_evolved = "Meter rotation", megumin_evolved = "Nuke at spot", femto_egg = "Sacrifice", buddha_evolved = "Weapon form" }
+    rukia_bankai_evolved = "Meter rotation", megumin_evolved = "Nuke at spot", femto_egg = "Sacrifice", buddha_evolved = "Weapon form", enel_evolved = "Storm Ark" }
 -- Buddha (Enlightened (Nirvana)): from upgrade 3 his active switches his weapon, staff -> scythe -> sword -> staff (live 2026-12-03; stat `primary_attack`
 -- buddha:one / two / three). Staff: attack every 3.4 s; Scythe: x1.5 slower; Sword: +50% damage and range, x2 slower.
 local FORMS = { "Staff", "Scythe", "Sword" }
@@ -44,6 +44,11 @@ end
 -- Explosion Mage's nuke is on from the start (the toggle on her page turns it off); saved configs predate her.
 if not cfg.nuke_v1 then
     cfg.smart_units.megumin_evolved, cfg.nuke_v1 = true, true
+    Core.save_config()
+end
+-- Enel's Storm Ark is on from the start too (the toggle on his page turns it off); saved configs predate it.
+if not cfg.ark_v1 then
+    cfg.smart_units.enel_evolved, cfg.ark_v1 = true, true
     Core.save_config()
 end
 -- Summer Hunt started by Auto Summer Hunt: its own settings (src/summer.lua), the saved ones are not read or written.
@@ -670,6 +675,24 @@ local function runForm(units)
     end
 end
 
+-- Storm Ark (Enel (Rumble), `enel:ship`, 60 s cooldown, castable from upgrade 0; live on rubithhh 2026-12-06): a cast spawns one Storm Ark for the whole player
+-- and it stays out for minutes. A cast while one is out still returns true, spawns nothing and uses up the 60 s cooldown, so only cast when none of ours is out.
+local function arkOut()
+    for _, e in workspace._UNITS:GetChildren() do
+        local st = e:FindFirstChild("_stats")
+        local id, owner = st and st:FindFirstChild("id"), st and st:FindFirstChild("player")
+        if id and id.Value == "enel_ship" and owner and owner.Value == LP then return true end
+    end
+    return false
+end
+local arkAt = -99
+local function runArk(units)
+    if os.clock() - arkAt < 3 or arkOut() then return end
+    for _, u in units do
+        if ready(u) and cast(u, "storm ark") then arkAt = os.clock() return end
+    end
+end
+
 -- One pass over our units. The whole pass is protected: an error outside the per-unit pcall used to end
 -- this loop for the rest of the match with nothing logged (Elfy never cast, 2026-10-25).
 local function pass()
@@ -693,6 +716,11 @@ local function pass()
             if id == GRIFFIN then return end -- only the Sacrifice rule casts him: a cast throws away whatever stands in his range
             if id == "buddha_evolved" then -- every cast changes his weapon: only the form rule casts him
                 if smartOn(id) then runForm(units) end
+                return
+            end
+            if id == "enel_ship" then return end
+            if id == "enel_evolved" then -- Normal Auto Ability would burn the cooldown on casts that spawn nothing: both modes use the ship rule
+                if smartOn(id) or cfg.normal then runArk(units) end
                 return
             end
             if smartOn(id) then
