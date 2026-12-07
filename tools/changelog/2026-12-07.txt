@@ -1,0 +1,15 @@
+Auto Play
+- Changed Auto Fuse: it now only casts the fusion on the right unit. Upgrading Carrot, Vego and Vegito is left to Auto Upgrade and your normal upgrade limits, so they no longer jump the queue (set Carrot and Vego Upgrade Limit to 7 if you want them to stop there)
+- Fixed units with a small Upgrade Limit, like Rukia at 1, staying at level 0 while Carrot and Vego were being upgraded (haven't tested in a full match)
+
+Units and Abilities
+- Added Storm Ark for Enel in Smart Auto Ability: casts it only when none of yours is out, so the cooldown is not wasted. On by default, the toggle on his page turns it off
+
+Joiners
+- Added Summer Hunt as a mode in the Joiner priority list: Raid first, then the Starfall Hunt, then Dungeon Run
+- Added Artifact joiner picking the stage and joining by portal (haven't tested)
+- Fixed the Raid joiner joining raids that have no daily tries left
+- Auto Next now moves up the Misty Tower floors
+
+Interface
+- Game-style window: it now slides in and out like the game's windows, tabs and buttons bounce, slider values are text boxes you can type a number into, and it has the purple banner, glow and gradient tabs
