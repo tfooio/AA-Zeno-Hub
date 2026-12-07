@@ -353,6 +353,7 @@ end
 
 -- Hunt loop (lobby). One join per 40 s so a slow teleport is not repeated.
 local busyUntil, memberKey = 0, nil
+local joining = false -- a Hunt join / queue was sent and busyUntil has not run out: the joiner keeps the modes below it waiting
 -- Portals first, then the Hunt (user, 2026-11-20). The Portal joiner on the host account knows when its portals are out; a Member cannot read that, so the
 -- host writes the phase to Data/party_phase.json (the Data folder is shared by the accounts on this PC) and the Member follows it: it keeps its portal team
 -- until the host says "hunt", then equips the Hunt team. A phase older than 10 min is ignored (the host rewrites it every minute while it is in the lobby).
@@ -377,8 +378,10 @@ local function hostPhase()
     if ok and type(t) == "table" and os.time() - (t.at or 0) < 600 then return t.phase end
 end
 function Summer.nudge() busyUntil, memberKey = 0, nil end -- src/watchdog.lua: try the join / the team again right now
+-- Returns true while a Hunt join is in flight (the Joiner tab's priority list, src/joiner.lua, then does not try the modes below it), else nil.
 local function hunt()
-    if os.clock() < busyUntil then return end
+    if os.clock() < busyUntil then return joining end
+    joining = false
     -- Right after a teleport the game's lobby services are not built yet (2026-11-03: the first pass 2 s after load failed on profile_data and the popup UI
     -- and a 120 s wait was already set), so nothing starts until the profile is readable.
     -- A lobby that sits idle says why every 60 s (reported 2026-11-03: matchmaking left the match but never queued again, cause not visible in the log).
@@ -452,22 +455,22 @@ local function hunt()
         if not (ok and entered) then
             Core.log("summer: matchmaking not entered", ok and "" or tostring(entered))
             busyUntil = os.clock() + 10
-        else
-            Core.log("summer: matchmaking queue entered, try", cfg.mmFails)
+            return
         end
-        return
+        Core.log("summer: matchmaking queue entered, try", cfg.mmFails)
+        joining = true
+        return true
     end
     call("request_join_lobby", PAD)
     task.wait(1.5)
     call("request_start_game", PAD)
+    joining = true
+    return true
 end
+-- "Summer Hunt" in the Joiner tab's priority list (user, 2026-12-07: Raid, then the Starfall Hunt, then Dungeon Run): the joiner loop calls this every pass.
+-- Not joining (toggle off, waiting for Starfall, portals first, team not equipped) returns false, so the next mode in the list runs.
+function Summer.join() return LOBBY and cfg.enable and hunt() == true or false end
 if LOBBY then
-    task.spawn(function()
-        while alive() do
-            if cfg.enable then local ok, err = pcall(hunt) if not ok then Core.log("ERROR summer hunt", err) end end
-            task.wait(5)
-        end
-    end)
     -- In a party every player has to press Start on the pad (user, 2026-11-03; the first test with only the host's call let the pad's timer run out): the member
     -- sends its own request_start_game as soon as the host's join pulled it onto the Hunt pad.
     task.spawn(function()
