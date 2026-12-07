@@ -158,22 +158,42 @@ function modes.daily()
     if cfg.daily.done == tag then return nil, "done" end
     return { folder = workspace._CHALLENGES.DailyChallenge, tag = tag, mm = "__DAILY_CHALLENGE" }
 end
+-- Nine raids allow 3 clears a day (`_raid_daily_tries`); the clears used are in profile raid_tries.levels[id] (what the game's own "Raids Available" reads).
+-- An unreadable profile counts as tries left.
+local noTries
+local function triesLeft(lv)
+    local cap = Levels[lv]._raid_daily_tries
+    if not cap then return true end
+    local pd = Game.profile()
+    local used = pd and pd.raid_tries and pd.raid_tries.levels and pd.raid_tries.levels[lv] or 0
+    return used < cap
+end
 function modes.raid()
     local wid = kinds.raid[cfg.raid.world or ""]
     if not wid then return nil, "no world" end
     local lv = levelOf(wid, cfg.raid.level)
     if not lv or not unlocked(lv) then return nil, "locked" end
+    if not triesLeft(lv) then
+        if noTries ~= lv then noTries = lv Core.log("joiner: no raid tries left today, skipping", lv) end
+        return nil, "no tries left"
+    end
+    noTries = nil
     return { folder = workspace._RAID.Raid, level = lv, diff = "Hard", mm = Levels[lv]._MATCHMAKING and lv or nil }
 end
--- Weekly Artifact stage: it is a level of a raid world, so it uses the raid pads (verified: raid_world, Hard, matchmaking Hard max 6).
+-- Weekly Artifact stage (two a week). Joined as a portal (open_portal_level_new, then request_start_game), not a raid pad. Matchmaking: Hard max 6.
 function modes.artifact()
-    local lv
+    local lv, any, want = nil, nil, cfg.artifact.stage
     for _, wid in Game.artifact_worlds() do -- bonus stage first, then this week's other one
         local l = levelOf(wid, "1")
-        if l and unlocked(l) then lv = l break end
+        if l and unlocked(l) then
+            any = any or l
+            if Worlds[wid].name == want then lv = l break end
+        end
     end
+    lv = lv or any -- Auto (no pick), or the picked stage rotated out: the first unlocked one
     if not lv then return nil, "no unlocked artifact stage this week" end
-    return { folder = workspace._RAID.Raid, level = lv, diff = "Hard", mm = Levels[lv]._MATCHMAKING and lv or nil }
+    -- The game's stage picker opens the stage as a portal (LevelSelect _open_stage_portal, read from the live client 2026-12-06), like the Misty Tower.
+    return { openLevel = lv, name = Levels[lv].name, mm = Levels[lv]._MATCHMAKING and lv or nil }
 end
 function modes.legend()
     local wid = kinds.legend[cfg.legend.world or ""]
@@ -739,6 +759,11 @@ if Tabs then
 
     local art = T:AddRightGroupbox("Artifact Joiner", "gem")
     art:AddToggle("JoinArtifact", { Text = "Auto Join Artifact Stage", Tooltip = "Joins this week's Artifact stage (Hard) on a raid pad. The stage changes weekly; the hub follows it.", Default = cfg.artifact.enable, Callback = set(cfg.artifact, "enable") })
+    do -- this week's two stages (read when the hub loads: a stage that rotated out falls back to Auto)
+        local stages = {}
+        for _, wid in Game.artifact_worlds() do table.insert(stages, Worlds[wid].name) end
+        art:AddDropdown("JoinArtifactStage", { Text = "Select Stage", Tooltip = "Which of this week's two Artifact stages to join. Auto = the bonus stage first.", Values = stages, Default = cfg.artifact.stage, AllowNull = true, Callback = set(cfg.artifact, "stage") })
+    end
     art:AddToggle("JoinArtifactMM", { Text = "Use Matchmaking", Tooltip = MM_TIP, Default = cfg.artifact.mm, Callback = set(cfg.artifact, "mm") })
 
     local REWARDS = { "StarFruit", "StarFruitGreen", "StarFruitRed", "StarFruitPink", "StarFruitBlue", "StarFruitEpic", "star_remnant" }
