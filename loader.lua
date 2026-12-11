@@ -26,8 +26,8 @@ local Players = game:GetService("Players")
 while not Players.LocalPlayer do task.wait() end
 
 local DEV_DIR = "Zeno Hub/Dev/"
--- shortcut: no hosted build yet, set this when the repo is served somewhere reachable by HttpGet.
-local BASE_URL = nil
+-- Hosted build for friends: the public repo's main branch, served raw. Machines with Dev files still prefer those.
+local BASE_URL = "https://raw.githubusercontent.com/tfooio/AA-Zeno-Hub/main/"
 -- Luarmor build (tools/build_bundle.py): BUNDLED becomes the table of every module, BOOT the line that starts the protected loader
 -- again (reload and teleport). Both stay nil in the repo copy.
 local BUNDLED = nil
