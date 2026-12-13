@@ -1291,6 +1291,62 @@ AutoPlay.entryAnchors = function(ring) -- for checks from the executor
     return typeof(base) == "Vector3" and entryAnchors(a, base, ring or 13) or {}
 end
 
+-- Stadium Moves (budget = LocalPlayer attribute _arena_moves, spent by arena_move_unit(unit, cframe), both from the game's client code): a damage unit is moved
+-- only when no enemy route is within its range any more (a broken wall or door changed the paths; user rule: never to perfect a spot). It goes to the entry
+-- with the fewest of our units, on a free spot along the base circle. One Move per call, a unit at most once every 30 s. Called by src/stadium.lua.
+local movedAt = {}
+AutoPlay.arenaMove = function()
+    if not (stad() and hb) then return end
+    if (tonumber(LP:GetAttribute("_arena_moves")) or 0) < 1 then return end
+    local a = workspace:FindFirstChild("_arena")
+    local base, ring = arenaRing()
+    if not (a and base) then return end
+    local segs = {}
+    for seg in tostring(a:GetAttribute("_routes")):gmatch("[^;]+") do
+        local x1, z1, x2, z2 = seg:match("^%s*([%-%d.]+),([%-%d.]+),([%-%d.]+),([%-%d.]+)")
+        if x1 then table.insert(segs, Vector3.new((tonumber(x1) + tonumber(x2)) / 2, 0, (tonumber(z1) + tonumber(z2)) / 2)) end
+    end
+    if #segs == 0 then return end
+    local anchors = entryAnchors(a, base, ring)
+    if #anchors == 0 then return end
+    local function flat(v) return Vector3.new(v.X, 0, v.Z) end
+    local units = myUnits()
+    for _, u in units do
+        local slot = slotOf(hb, u)
+        local h = slot and hb[slot]
+        if h and not isFarm(h.def) and (movedAt[u] or 0) < os.clock() then
+            local pos = u:GetPivot().Position
+            local r = plannedRange(slot, h)
+            local covered = false
+            for _, m in segs do if (flat(m) - flat(pos)).Magnitude <= r then covered = true break end end
+            if not covered then
+                -- target entry: the one with the fewest of our units near it
+                local best, bestN
+                for _, p in anchors do
+                    local n = 0
+                    for _, o in units do if (flat(o:GetPivot().Position) - flat(p)).Magnitude < 10 then n += 1 end end
+                    if not bestN or n < bestN then best, bestN = p, n end
+                end
+                local d0 = (flat(best) - flat(base)).Unit
+                local ang0 = math.atan2(d0.Z, d0.X)
+                for k = 0, 12 do
+                    local ang = ang0 + (k % 2 == 1 and 1 or -1) * math.ceil(k / 2) * (2.2 * hitR(h.def) / ring)
+                    local p = Vector3.new(base.X + math.cos(ang) * ring, pos.Y, base.Z + math.sin(ang) * ring)
+                    local free = not arenaBlocked(p, 0.3)
+                    for _, o in units do if free and (flat(o:GetPivot().Position) - flat(p)).Magnitude < 2 * hitR(h.def) then free = false end end
+                    if free then
+                        movedAt[u] = os.clock() + 30
+                        local ok, res = pcall(Game.invoke, "arena_move_unit", u, CFrame.new(p, Vector3.new(base.X, p.Y, base.Z)))
+                        Core.log("stadium move", h.id, ("(%.1f, %.1f) -> (%.1f, %.1f)"):format(pos.X, pos.Z, p.X, p.Z), ok and tostring(res) or ("ERROR " .. tostring(res)))
+                        return true
+                    end
+                end
+                movedAt[u] = os.clock() + 30 -- no free spot: try again later
+            end
+        end
+    end
+end
+
 local copyNo = 0 -- Stadium: copies of this unit already standing (set by place / planSpots before centerFor): copy k takes entry n + k, so copies spread over the entries
 -- Stadium: everything near the base. One group per entry (units take the entries in turn, in place order), a unique unit between the groups, farm units on
 -- the side of the base away from every entry. Anchors sit `ring` studs from the base; the usual packing runs around them.

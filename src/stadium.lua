@@ -9,7 +9,7 @@ local env = getgenv()
 
 local cfg = Core.config.stadium or {}
 Core.config.stadium = cfg
-for k, v in { on = false, mode = "Climb", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0, defenses = true, upgrade_one = false, boosts = false } do
+for k, v in { on = false, mode = "Climb", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0, defenses = true, upgrade_one = false, boosts = false, walls = true, moves = true } do
     if cfg[k] == nil then cfg[k] = v end
 end
 
@@ -157,6 +157,51 @@ function Stadium.settleBoosts()
     local ok, res = pcall(Game.invoke, "claim_arena_boosts", b, t)
     log("boosts", b, t, ok and (type(res) == "table" and ("used " .. tostring(res.used) .. " teacups " .. tostring(res.teacups) .. " candies " .. tostring(res.candies)) or tostring(res)) or ("ERROR " .. tostring(res)))
 end
+-- Survival: a destroyed wall is put back on its own spot. Walls are terrain models with _box ("x0,z0,x1,z1") and an hp NumberValue (read live 2026-12-13);
+-- the spot is the game's grid (PlacementCore.arena_wall_snap(centre, along)), the call request_place_arena_wall(along, gx, gz) (returns ok, walls left).
+local wallSpots, wallNext, wallsOut = {}, {}, false
+local function placementCore()
+    local ok, pc = pcall(Game.loader().load_core_service, script, "PlacementCore")
+    return ok and pc or nil
+end
+local function wallKey(m) return m:GetAttribute("_box") end
+function Stadium.wallSpots() return wallSpots end -- for checks from the executor
+local function replaceWalls()
+    local a = workspace:FindFirstChild("_arena")
+    local t = workspace:FindFirstChild("_terrain") and workspace._terrain:FindFirstChild("terrain")
+    local PC = placementCore()
+    if not (a and t and PC) then return end
+    local y = tonumber(a:GetAttribute("_floor_y")) or 0
+    local alive = {}
+    for _, m in t:GetChildren() do
+        local box, hp = wallKey(m), m:FindFirstChild("hp")
+        if m:IsA("Model") and type(box) == "string" and m:GetAttribute("_base") and hp then
+            if hp.Value > 0 then alive[box] = true end
+            if not wallSpots[box] then
+                local x0, z0, x1, z1 = box:match("([^,]+),([^,]+),([^,]+),([^,]+)")
+                x0, z0, x1, z1 = tonumber(x0), tonumber(z0), tonumber(x1), tonumber(z1)
+                if x0 then
+                    local along = math.abs(x1 - x0) >= math.abs(z1 - z0) and "x" or "z"
+                    local _, gx, gz = PC.arena_wall_snap(Vector3.new((x0 + x1) / 2, y, (z0 + z1) / 2), along)
+                    wallSpots[box] = { along = along, gx = gx, gz = gz }
+                end
+            end
+        end
+    end
+    if wallsOut then return end
+    for box, w in wallSpots do
+        if not alive[box] and (wallNext[box] or 0) < os.clock() then
+            wallNext[box] = os.clock() + 10
+            -- the game's own check first (a map wall trimmed against cover cannot be rebuilt full length: "along_cover")
+            local can = PC.arena_wall_spot_ok(w.along, w.gx, w.gz) or PC.arena_wall_repair_target(w.along, w.gx, w.gz) ~= nil
+            if not can then continue end
+            local ok, placed, left = pcall(Game.invoke, "request_place_arena_wall", w.along, w.gx, w.gz)
+            log("wall", w.along, w.gx, w.gz, ok and (tostring(placed) .. " left " .. tostring(left)) or ("ERROR " .. tostring(placed)))
+            if ok and type(left) == "number" and left <= 0 then wallsOut = true log("walls: none left") return end
+            task.wait(0.5)
+        end
+    end
+end
 local label
 local function say(text) if label then label:SetText(text) end end
 
@@ -234,6 +279,8 @@ if T then
         if Hub.AutoPlay and Hub.AutoPlay.showPlan then pcall(Hub.AutoPlay.showPlan, v) end
     end })
     g:AddToggle("StadiumDefenses", { Text = "Auto Place Defenses", Tooltip = "Places your Defenses: mines and the Crusader Decoy on the enemy path at each entry, cannons a little behind them facing the enemies.", Default = cfg.defenses, Callback = set("defenses") })
+    g:AddToggle("StadiumWalls", { Text = "Replace Broken Walls", Tooltip = "Survival only: puts a wall back where one was destroyed, while you have walls left.", Default = cfg.walls, Callback = set("walls") })
+    g:AddToggle("StadiumMoves", { Text = "Use Moves", Tooltip = "Moves a unit only when no enemy path is in its range any more (a wall or door changed the paths), to the entry with the fewest of your units.", Default = cfg.moves, Callback = set("moves") })
     g:AddToggle("StadiumBoosts", { Text = "Use Boosts", Tooltip = "At the results screen: on uses your Candy Buckets and Fortune Teacups (up to the game's limit each), off picks Don't Use. One of the two has to be picked before the next floor.", Default = cfg.boosts, Callback = set("boosts") })
     label = g:AddLabel("off", true)
 
@@ -340,9 +387,19 @@ task.spawn(function()
     while alive() do
         task.wait(2)
         local started = workspace:FindFirstChild("_DATA") and workspace._DATA.GameStarted.Value
-        if cfg.defenses and Stadium.piloting() and started and not workspace._DATA.GameFinished.Value then
+        local playing = Stadium.piloting() and started and not workspace._DATA.GameFinished.Value
+        if cfg.defenses and playing then
             local ok, err = xpcall(placeDefenses, debug.traceback)
             if not ok then log("ERROR defenses", err) end
+        end
+        local level = Game.loader().LevelData
+        if cfg.walls and playing and level and level._heavens_arena_mode == "survival" then
+            local ok, err = xpcall(replaceWalls, debug.traceback)
+            if not ok then log("ERROR walls", err) end
+        end
+        if cfg.moves and playing and Hub.AutoPlay and Hub.AutoPlay.arenaMove then
+            local ok, err = xpcall(Hub.AutoPlay.arenaMove, debug.traceback)
+            if not ok then log("ERROR moves", err) end
         end
     end
 end)
