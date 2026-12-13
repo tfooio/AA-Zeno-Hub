@@ -9,7 +9,7 @@ local env = getgenv()
 
 local cfg = Core.config.stadium or {}
 Core.config.stadium = cfg
-for k, v in { on = false, mode = "Fight", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0 } do
+for k, v in { on = false, mode = "Fight", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0, defenses = true } do
     if cfg[k] == nil then cfg[k] = v end
 end
 
@@ -26,6 +26,109 @@ function Stadium.piloting() return cfg.on and inArena() end
 local planOn = false
 function Stadium.profile() return inArena() and (cfg.on or planOn) end
 
+-- Defenses (the Defenses panel in a Stadium match): placed with spawn_unit(unit_uuid, cframe) like the Misty Defenses, uuids from session.defense_units
+-- (GUIService.session.defense_units: a table keyed "arena_stock_N", one entry per kind with item_cap copies and item_used placed; the wall entry has no uuid). Mines and the Crusader Decoy go on the enemy path of each entry; cannons and the
+-- lighthouse stand a little behind them, beside the path, facing the enemies. The game rotates in quarter turns, so the facing is rounded to an axis.
+local lastMsg, lastMsgAt = nil, 0
+do
+    local ok, ev = pcall(function() return game:GetService("ReplicatedStorage").endpoints.server_to_client.show_message end)
+    if ok then table.insert(Hub.connections, ev.OnClientEvent:Connect(function(text) lastMsg, lastMsgAt = tostring(text), os.clock() end)) end
+end
+-- kind -> { distance from the base along the path, studs beside the path (0 = on it), facing the enemies }
+local KINDS = {
+    arena_mine = { 22, 0, false }, arena_barricade = { 30, 0, false },
+    arena_air_cannon = { 14, 5, true }, arena_gum_cannon = { 14, -5, true }, arena_lighthouse = { 9, 6, true },
+}
+local RANK = { arena_mine = 1, arena_barricade = 2, arena_air_cannon = 3, arena_gum_cannon = 4, arena_lighthouse = 5 }
+local function defenseSession()
+    local ok, svc = pcall(Game.loader().load_client_service, script, "GUIService")
+    return ok and svc and svc.session or nil
+end
+local function axis(v) -- a direction rounded to the nearest of the four axes
+    if math.abs(v.X) >= math.abs(v.Z) then return Vector3.new(v.X >= 0 and 1 or -1, 0, 0) end
+    return Vector3.new(0, 0, v.Z >= 0 and 1 or -1)
+end
+local nextTry, never = {}, {}
+-- The game's own rules for a Defense spot (PlacementCore.grid_snap / decoy_spot_ok): the centre snaps to a 4 stud grid anchored on the base centre; the 4 stud
+-- square must not touch a cover or wall rectangle; at least _decoy_base_gap (the Crusader Decoy) or _defense_base_gap (the others) from the base; at least
+-- _decoy_door_gap from every spawn door part. Checked here too so only legal cells are sent.
+local GRID = 4
+local function legal(a, p, lure)
+    local base = a:GetAttribute("_base_centre")
+    local flat = Vector3.new(p.X, 0, p.Z)
+    local gap = tonumber(a:GetAttribute(lure and "_decoy_base_gap" or "_defense_base_gap")) or tonumber(a:GetAttribute("_decoy_base_gap"))
+    if gap and typeof(base) == "Vector3" and (flat - Vector3.new(base.X, 0, base.Z)).Magnitude < gap then return false end
+    for _, attr in { "_cover", "_walls" } do
+        for x0, z0, x1, z1 in (tostring(a:GetAttribute(attr) or "") .. ";"):gmatch("([%-%d.]+),([%-%d.]+),([%-%d.]+),([%-%d.]+);") do
+            x0, z0, x1, z1 = tonumber(x0), tonumber(z0), tonumber(x1), tonumber(z1)
+            if p.X - 2 < math.max(x0, x1) - 0.05 and p.X + 2 > math.min(x0, x1) + 0.05 and p.Z - 2 < math.max(z0, z1) - 0.05 and p.Z + 2 > math.min(z0, z1) + 0.05 then return false end
+        end
+    end
+    local door = tonumber(a:GetAttribute("_decoy_door_gap"))
+    local spawns = a:FindFirstChild("spawns")
+    if door and spawns then
+        for _, c in spawns:GetChildren() do
+            if c:IsA("BasePart") and (flat - Vector3.new(c.Position.X, 0, c.Position.Z)).Magnitude < door then return false end
+        end
+    end
+    return true
+end
+-- Legal grid cells next to the wanted spot, nearest first (a spot beside an earlier Defense is skipped by the server's hitbox check, and then the next one is tried).
+local function defenseSpots(a, d, count, keep)
+    local kind = KINDS[d.item_id]
+    local n = d.item_used or 0
+    local along = kind[1] + keep + math.floor(n / count) * 5 -- copies take the entries in turn, then sit further along the path
+    local P = Hub.AutoPlay.entryPaths(along)
+    local q = P[(n % #P) + 1]
+    if not q then return {} end
+    local base = a:GetAttribute("_base_centre")
+    local want = q.pos + Vector3.new(-q.dir.Z, 0, q.dir.X) * kind[2]
+    local y = tonumber(a:GetAttribute("_floor_y")) or q.pos.Y
+    local look = kind[3] and axis(-q.dir) or axis(q.dir)
+    local cells = {}
+    for i = -4, 4 do
+        for j = -4, 4 do
+            local x = base.X + (math.floor((want.X - base.X) / GRID) + 0.5 + i) * GRID
+            local z = base.Z + (math.floor((want.Z - base.Z) / GRID) + 0.5 + j) * GRID
+            local pos = Vector3.new(x, y, z)
+            if legal(a, pos, d.item_id == "arena_barricade") then table.insert(cells, { pos = pos, look = look, dist = (Vector3.new(x, 0, z) - Vector3.new(want.X, 0, want.Z)).Magnitude }) end
+        end
+    end
+    table.sort(cells, function(u, v) return u.dist < v.dist end)
+    return { table.unpack(cells, 1, 6) }
+end
+local function placeDefenses()
+    local a, s = workspace:FindFirstChild("_arena"), defenseSession()
+    local AP = Hub.AutoPlay
+    if not (a and s and type(s.defense_units) == "table" and AP and AP.entryPaths) then return end
+    local keep = tonumber(a:GetAttribute("_base_keep_out")) or 9
+    local paths = AP.entryPaths(KINDS.arena_mine[1] + keep)
+    if #paths == 0 then return end
+    local list = {}
+    for _, d in s.defense_units do
+        if KINDS[d.item_id] and not never[d.item_id] and d.unit_uuid and (d.item_used or 0) < (d.item_cap or 1) and (d.d or 1) > 0 and (nextTry[d.unit_uuid] or 0) < os.clock() then table.insert(list, d) end
+    end
+    table.sort(list, function(x, y) return RANK[x.item_id] < RANK[y.item_id] end)
+    for _, d in list do
+        local done
+        for _, c in defenseSpots(a, d, #paths, keep) do
+            lastMsg = nil
+            local ok, res = pcall(Game.invoke, "spawn_unit", d.unit_uuid, CFrame.lookAt(c.pos, c.pos + c.look))
+            if ok and res == true then
+                log("defense placed", d.item_id, ("at (%.1f, %.1f) facing (%d, %d)"):format(c.pos.X, c.pos.Z, c.look.X, c.look.Z))
+                done = true
+                break
+            end
+            if lastMsg and os.clock() - lastMsgAt < 1 then
+                log("defense refused", d.item_id, lastMsg)
+                if lastMsg:find("can't be placed in") then never[d.item_id] = true break end
+            end
+            task.wait(0.3)
+        end
+        if not done then nextTry[d.unit_uuid] = os.clock() + 15 end
+        task.wait(1)
+    end
+end
 local label
 local function say(text) if label then label:SetText(text) end end
 
@@ -102,6 +205,7 @@ if T then
         planOn = v
         if Hub.AutoPlay and Hub.AutoPlay.showPlan then pcall(Hub.AutoPlay.showPlan, v) end
     end })
+    g:AddToggle("StadiumDefenses", { Text = "Auto Place Defenses", Tooltip = "Places your Defenses: mines and the Crusader Decoy on the enemy path at each entry, cannons a little behind them facing the enemies.", Default = cfg.defenses, Callback = set("defenses") })
     label = g:AddLabel("off", true)
 
     -- Own copy of Auto Play's unit settings (cfg.unit_stadium in the Auto Play config): used only in Stadium matches, the Auto Play tab keeps its own.
@@ -176,5 +280,16 @@ if T then
         end
     end)
 end
+
+task.spawn(function()
+    while alive() do
+        task.wait(2)
+        local started = workspace:FindFirstChild("_DATA") and workspace._DATA.GameStarted.Value
+        if cfg.defenses and Stadium.piloting() and started and not workspace._DATA.GameFinished.Value then
+            local ok, err = xpcall(placeDefenses, debug.traceback)
+            if not ok then log("ERROR defenses", err) end
+        end
+    end
+end)
 
 return Stadium

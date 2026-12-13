@@ -1203,7 +1203,7 @@ end
 -- farm units on the side of the base away from every route. Anchors = the lane point about Stadium "ring" studs from the base; the usual packing runs around them.
 -- The directions enemies reach the base from: route segments near the base are bucketed by angle (20 degrees, weighted by their route count), neighbouring
 -- busy buckets form one entry. Following each door's lane does not work: at a fork the lane builder takes the busiest branch, so every door ends up on one side.
-local function entryAnchors(a, base, ring)
+local function arenaEntries(a, base, ring)
     local w, sx, sz = {}, {}, {}
     for i = 0, 17 do w[i], sx[i], sz[i] = 0, 0, 0 end
     for seg in tostring(a:GetAttribute("_routes")):gmatch("[^;]+") do
@@ -1222,7 +1222,7 @@ local function entryAnchors(a, base, ring)
     for i = 0, 17 do top = math.max(top, w[i]) totx += sx[i] totz += sz[i] end
     if top == 0 then return {} end
     local out = {}
-    local function on(i) return w[i % 18] >= top * 0.2 end
+    local function on(i) return w[i % 18] >= top * 0.1 end
     for i = 0, 17 do
         if on(i) and not on(i - 1) then
             local gw, gx, gz, j = 0, 0, 0, i
@@ -1232,9 +1232,41 @@ local function entryAnchors(a, base, ring)
     end
     if #out == 0 and (totx ~= 0 or totz ~= 0) then out[1] = { w = 1, dir = Vector3.new(totx, 0, totz).Unit } end
     table.sort(out, function(p, q) return p.w > q.w end)
+    return out
+end
+local function entryAnchors(a, base, ring)
     local anchors = {}
-    for i, e in out do anchors[i] = Vector3.new(base.X + e.dir.X * ring, base.Y, base.Z + e.dir.Z * ring) end
+    for i, e in arenaEntries(a, base, ring) do anchors[i] = Vector3.new(base.X + e.dir.X * ring, base.Y, base.Z + e.dir.Z * ring) end
     return anchors
+end
+-- Per entry (heaviest first): the busiest route segment about `dist` studs from the base, as { pos = its middle, dir = the way enemies walk along it (towards the
+-- base), w = entry weight }. Defenses go there: traps on the path, cannons beside it.
+AutoPlay.entryPaths = function(dist)
+    local a = workspace:FindFirstChild("_arena")
+    local base = a and a:GetAttribute("_base_centre")
+    if typeof(base) ~= "Vector3" then return {} end
+    local out = {}
+    for _, e in arenaEntries(a, base, 13) do
+        local best
+        for seg in tostring(a:GetAttribute("_routes")):gmatch("[^;]+") do
+            local x1, z1, x2, z2, n = seg:match("^%s*([%-%d.]+),([%-%d.]+),([%-%d.]+),([%-%d.]+),?([%-%d.]*)")
+            if x1 then
+                x1, z1, x2, z2, n = tonumber(x1), tonumber(z1), tonumber(x2), tonumber(z2), tonumber(n) or 1
+                local dx, dz = x1 - base.X, z1 - base.Z
+                local d = math.sqrt(dx * dx + dz * dz)
+                if d > 0 and (dx * e.dir.X + dz * e.dir.Z) / d > 0.85 and (x2 ~= x1 or z2 ~= z1) then
+                    local score = n * 100 - math.abs(d - dist)
+                    if not best or score > best.score then best = { score = score, x1 = x1, z1 = z1, x2 = x2, z2 = z2 } end
+                end
+            end
+        end
+        if best then
+            table.insert(out, {
+                pos = Vector3.new((best.x1 + best.x2) / 2, base.Y, (best.z1 + best.z2) / 2),
+                dir = Vector3.new(best.x2 - best.x1, 0, best.z2 - best.z1).Unit, w = e.w })
+        end
+    end
+    return out
 end
 AutoPlay.entryAnchors = function(ring) -- for checks from the executor
     local a = workspace:FindFirstChild("_arena")
