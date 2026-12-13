@@ -201,10 +201,13 @@ end
 local T = Hub.UI and Hub.UI.Tabs and Hub.UI.Tabs.Halloween
 if T then
     local function section(tbl, key) return function(v) tbl[key] = v Core.save_config() end end
-    local b = T:AddLeftGroupbox("Halloween", "ghost")
+    -- Same parts as the Summer and Dungeon tabs (user, 2026-12-13: one box per job, item dropdowns, the shared rank list for priorities).
+    local b = T:AddLeftGroupbox("Halloween Banner", "ghost")
     b:AddToggle("HalloweenBanner", { Text = "Auto Summon Halloween Banner", Tooltip = "Summons the Halloween banner (100 Candies a pull, x10 while the candies allow, then singles).", Default = cfg.banner.enable, Callback = section(cfg.banner, "enable") })
-    b:AddSlider("HalloweenBannerKeep", { Text = "Keep Candies (banner)", Tooltip = "The banner leaves this many Candies untouched.", Default = cfg.banner.keep, Min = 0, Max = 20000, Rounding = 0, Callback = section(cfg.banner, "keep") })
-    b:AddToggle("HalloweenCandy", { Text = "Auto Candy Shop", Tooltip = "Buys the ticked 3,500-Candy items (one each) before the banner summon.", Default = cfg.candy.enable, Callback = section(cfg.candy, "enable") })
+    b:AddSlider("HalloweenBannerKeep", { Text = "Keep Candies", Tooltip = "The banner leaves this many Candies untouched.", Default = cfg.banner.keep, Min = 0, Max = 20000, Rounding = 0, Callback = section(cfg.banner, "keep") })
+
+    local cs = T:AddLeftGroupbox("Candy Shop", "candy")
+    cs:AddToggle("HalloweenCandy", { Text = "Auto Buy Candy Shop", Tooltip = "Buys the selected 3,500-Candy items (one each) before the banner summon.", Default = cfg.candy.enable, Callback = section(cfg.candy, "enable") })
     local labels, byLabel = {}, {}
     for _, it in candyItems() do
         local l = ("%s (%d)"):format(name(it.id), it.cost)
@@ -214,21 +217,47 @@ if T then
     if #labels > 0 then
         local def = {}
         for l, id in byLabel do def[l] = cfg.candy.items[id] or nil end
-        b:AddDropdown("HalloweenCandyItems", { Text = "Select Candy Items", Values = labels, Multi = true, Default = def, Callback = function(v)
+        cs:AddDropdown("HalloweenCandyItems", { Text = "Select Candy Items", Values = labels, Multi = true, Default = def, Callback = function(v)
             for l, id in byLabel do cfg.candy.items[id] = v[l] == true end
             Core.save_config()
         end })
     end
-    b:AddSlider("HalloweenCandyKeep", { Text = "Keep Candies (shop)", Tooltip = "The candy shop leaves this many Candies untouched.", Default = cfg.candy.keep, Min = 0, Max = 20000, Rounding = 0, Callback = section(cfg.candy, "keep") })
+    cs:AddSlider("HalloweenCandyKeep", { Text = "Keep Candies", Tooltip = "The candy shop leaves this many Candies untouched.", Default = cfg.candy.keep, Min = 0, Max = 20000, Rounding = 0, Callback = section(cfg.candy, "keep") })
 
     local s = T:AddRightGroupbox("Stadium Shop", "shopping-bag")
-    s:AddToggle("HalloweenShop", { Text = "Auto Stadium Shop", Tooltip = "Spends your Arena Tickets in the Stadium shop, lowest Priority number first.", Default = cfg.shop.enable, Callback = section(cfg.shop, "enable") })
+    s:AddToggle("HalloweenShop", { Text = "Auto Buy Stadium Shop", Tooltip = "Spends your Arena Tickets in the Stadium shop on the selected items, top of the Buy Order first.", Default = cfg.shop.enable, Callback = section(cfg.shop, "enable") })
     s:AddSlider("HalloweenShopKeep", { Text = "Keep Tickets", Tooltip = "Leaves this many Arena Tickets unspent.", Default = cfg.shop.keep, Min = 0, Max = 50000, Rounding = 0, Callback = section(cfg.shop, "keep") })
+    local shopLabels, shopId, shopDef = {}, {}, {}
     for i, id in SHOP_DEFAULT do
         if cfg.shop.items[id] == nil then cfg.shop.items[id] = i <= 8 end -- upgrades and Defenses on, the two consumable Boosts off
         if cfg.shop.prio[id] == nil then cfg.shop.prio[id] = i end
-        s:AddToggle("HalloweenShopOn_" .. id, { Text = name(id), Default = cfg.shop.items[id], Callback = section(cfg.shop.items, id) })
-        s:AddSlider("HalloweenShopPrio_" .. id, { Text = "Priority: " .. name(id), Tooltip = "1 is bought first.", Default = cfg.shop.prio[id], Min = 1, Max = 10, Rounding = 0, Callback = section(cfg.shop.prio, id) })
+        table.insert(shopLabels, name(id)) shopId[name(id)] = id
+        if cfg.shop.items[id] then shopDef[name(id)] = true end
+    end
+    s:AddDropdown("HalloweenShopItems", { Text = "Select Shop Items", Values = shopLabels, Multi = true, Default = shopDef, Callback = function(v)
+        for l, id in shopId do cfg.shop.items[id] = v[l] == true end
+        Core.save_config()
+    end })
+    local o = T:AddRightGroupbox("Stadium Shop Buy Order", "list-ordered")
+    o:AddLabel("Top is bought first. Type a number or use the arrows to reorder.", true)
+    if Hub.UIKit then
+        local ICON = { arena_max_health = "heart", arena_stretchy_band = "move-horizontal", arena_mine = "bomb", arena_barricade = "shield", arena_air_cannon = "wind",
+            arena_gum_cannon = "circle-dot", arena_lighthouse = "lamp", arena_wall = "brick-wall", arena_candy_bucket = "candy", arena_fortune_teacup = "coffee" }
+        local items = {}
+        for _, id in SHOP_DEFAULT do items[#items + 1] = { key = id, text = name(id), icon = ICON[id] } end
+        Hub.UIKit.rankList(Hub.UI.Library, o, "HalloweenShopOrder", {
+            items = items,
+            get = function() -- cfg.shop.prio stays the saved form (buyShop sorts by it): rank n = prio n
+                local keys = table.clone(SHOP_DEFAULT)
+                table.sort(keys, function(x, y)
+                    local px, py = cfg.shop.prio[x] or 99, cfg.shop.prio[y] or 99
+                    if px ~= py then return px < py end
+                    return table.find(SHOP_DEFAULT, x) < table.find(SHOP_DEFAULT, y)
+                end)
+                return keys
+            end,
+            set = function(keys) for i, id in keys do cfg.shop.prio[id] = i end Core.save_config() end,
+        })
     end
 
     local c = T:AddLeftGroupbox("NPC Challenges", "swords")

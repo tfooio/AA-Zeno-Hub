@@ -535,6 +535,11 @@ local function status(text)
     AutoPlay.last = text -- the Black Screen reads it
 end
 
+-- Also needed in the lobby (the Stadium tab, src/stadium.lua), so set before the lobby returns below.
+AutoPlay.METHODS = METHODS
+function AutoPlay.slotUnit(i) return slotUnit[i] end
+function AutoPlay.stadiumUnits() return stadiumSet() end
+AutoPlay.stadiumView = SV -- slot -> value views of the Stadium set (limit, ulimit, wave, uwave, order, uorder)
 if Hub.mode ~= "match" then return AutoPlay end
 
 -- Summer Hunt started by Auto Summer Hunt: its own settings on top of nothing (src/summer.lua); the saved config is not read or written.
@@ -1729,10 +1734,6 @@ local function snapshot(force)
     pcall(writefile, path, SNAP_V .. body:sub(2)) -- the marker goes first so the next start can tell the version without decoding the file
 end
 -- Map Picker > Rescan This Map: scan the map you are in again.
-AutoPlay.METHODS = METHODS
-function AutoPlay.slotUnit(i) return slotUnit[i] end
-function AutoPlay.stadiumUnits() return stadiumSet() end
-AutoPlay.stadiumView = SV -- slot -> value views of the Stadium set (limit, ulimit, wave, uwave, order, uorder)
 function AutoPlay.rescan()
     local sig = arenaSig()
     if #lanes == 0 or sig ~= laneSig then lanes, laneSig = loadLanes(), sig end
