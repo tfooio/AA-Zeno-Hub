@@ -183,6 +183,11 @@ table.insert(Hub.connections, s2c:WaitForChild("game_finished").OnClientEvent:Co
             local ok, err = pcall(Hub.Misty.hold, victory)
             if not ok then Core.log("ERROR misty hold", err) end
         end
+        -- Stadium results screen: Use Boosts / Don't Use must be picked before Next Floor works (src/stadium.lua).
+        if Hub.Stadium and Hub.Stadium.piloting() and Hub.Stadium.settleBoosts then
+            local ok, err = pcall(Hub.Stadium.settleBoosts)
+            if not ok then Core.log("ERROR stadium boosts", err) end
+        end
         -- Teleports happen from here: persist state first (OnTeleport does not fire).
         cfg.runs = (cfg.runs or 0) + 1
         Core.save_config()

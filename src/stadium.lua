@@ -9,7 +9,7 @@ local env = getgenv()
 
 local cfg = Core.config.stadium or {}
 Core.config.stadium = cfg
-for k, v in { on = false, mode = "Fight", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0, defenses = true, upgrade_one = false } do
+for k, v in { on = false, mode = "Climb", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0, defenses = true, upgrade_one = false, boosts = false } do
     if cfg[k] == nil then cfg[k] = v end
 end
 
@@ -134,6 +134,29 @@ local function placeDefenses()
         task.wait(1)
     end
 end
+-- Results screen "Boost Your Rewards!": the game refuses Next Floor / Replay until Use Boosts or Don't Use is sent (seen live 2026-12-13: every replay
+-- vote fell through to the lobby). Same calls as the window's buttons: claim_arena_boosts(buckets, teacups) with up to max_boosts each (12), or (0, 0);
+-- Survival keeps them instead (keep_arena_boosts). Called by src/match.lua before the replay vote.
+function Stadium.settleBoosts()
+    local level = Game.loader().LevelData
+    if level and level._heavens_arena_mode == "survival" then
+        local ok, err = pcall(Game.invoke, "keep_arena_boosts")
+        return log("boosts kept (survival)", ok and "" or err)
+    end
+    local b, t = 0, 0
+    if cfg.boosts then
+        local s = defenseSession()
+        local inv = s and s.inventory
+        local okc, gs = pcall(Game.data, "GameplaySettings")
+        local cap = okc and gs and gs.HEAVENS_ARENA and tonumber(gs.HEAVENS_ARENA.max_boosts) or 12
+        if inv then
+            b = math.min(cap, inv:get_number_of_owned_item("arena_candy_bucket") or 0)
+            t = math.min(cap, inv:get_number_of_owned_item("arena_fortune_teacup") or 0)
+        end
+    end
+    local ok, res = pcall(Game.invoke, "claim_arena_boosts", b, t)
+    log("boosts", b, t, ok and (type(res) == "table" and ("used " .. tostring(res.used) .. " teacups " .. tostring(res.teacups) .. " candies " .. tostring(res.candies)) or tostring(res)) or ("ERROR " .. tostring(res)))
+end
 local label
 local function say(text) if label then label:SetText(text) end end
 
@@ -211,6 +234,7 @@ if T then
         if Hub.AutoPlay and Hub.AutoPlay.showPlan then pcall(Hub.AutoPlay.showPlan, v) end
     end })
     g:AddToggle("StadiumDefenses", { Text = "Auto Place Defenses", Tooltip = "Places your Defenses: mines and the Crusader Decoy on the enemy path at each entry, cannons a little behind them facing the enemies.", Default = cfg.defenses, Callback = set("defenses") })
+    g:AddToggle("StadiumBoosts", { Text = "Use Boosts", Tooltip = "At the results screen: on uses your Candy Buckets and Fortune Teacups (up to the game's limit each), off picks Don't Use. One of the two has to be picked before the next floor.", Default = cfg.boosts, Callback = set("boosts") })
     label = g:AddLabel("off", true)
 
     -- Own copy of Auto Play's unit settings (cfg.unit_stadium in the Auto Play config): used only in Stadium matches, the Auto Play tab keeps its own.
