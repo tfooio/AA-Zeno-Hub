@@ -38,7 +38,7 @@ if cfg.place_custom == nil then
     cfg.place_custom = false
     for i = 1, 6 do if cfg.order[i] ~= i then cfg.place_custom = true end end
 end
-local function placeOrd(slot) return (stad() or cfg.place_custom) and cfg.order[slot] or slot end
+local function placeOrd(slot) return (stad() and Hub.Stadium.cfg().place_custom or not stad() and cfg.place_custom) and cfg.order[slot] or slot end
 -- Stage types used to be stored under the Nousigi names.
 for key, v in cfg.kind do if v == "Middle Position" then cfg.kind[key] = "My saved position" elseif v == "Path (auto)" then cfg.kind[key] = nil end end
 -- v2: the default upgrade method became Smart; the old default was never a deliberate choice.
@@ -92,12 +92,13 @@ end
 -- The match code (and the Summer autopilot, with copies of its own) still reads cfg.limit[slot] and so on: these are views that ask which unit stands in
 -- that slot. Limits and waves are saved only when they differ from 0; an order is a rank and is always saved, a unit with none ranks by its slot.
 local slotUnit = {} -- hotbar slot -> unit id of the equipped team (the Units strip fills it in the lobby, the hotbar read in a match)
-local function view(field)
+local function view(field, own) -- own = getter of a fixed set (each tab edits only its own), nil = whichever set the match uses (store)
     local rank = isRank(field)
+    local function st() return own and own() or store() end
     return setmetatable({}, {
         __index = function(_, slot)
             local id = slotUnit[slot]
-            local u = id and store()[id]
+            local u = id and st()[id]
             local v = u and u[field]
             if v ~= nil then return v end
             return rank and slot or 0
@@ -105,14 +106,17 @@ local function view(field)
         __newindex = function(_, slot, v)
             local id = slotUnit[slot]
             if not id then return end -- an empty slot has no unit to remember it for
-            local u = store()[id] or {}
-            store()[id] = u
+            local u = st()[id] or {}
+            st()[id] = u
             if not rank and v == 0 then u[field] = nil else u[field] = v end -- (a and nil or v would keep the 0)
-            if next(u) == nil then store()[id] = nil end
+            if next(u) == nil then st()[id] = nil end
         end,
     })
 end
 for _, f in FIELDS do cfg[f] = view(f) end
+local function stadiumSet() cfg.unit_stadium = cfg.unit_stadium or {} return cfg.unit_stadium end
+local SV = {} -- the Stadium tab's set, also outside a Stadium match
+for _, f in FIELDS do SV[f] = view(f, stadiumSet) end
 local function adoptLegacy()
     local L = cfg.slot_legacy
     if not L or not next(slotUnit) then return end
@@ -173,11 +177,14 @@ end
 local function posText(p) return p and ("%.0f, %.0f, %.0f"):format(p[1], p[2], p[3]) or "none" end
 if Tabs then
     local lib = Hub.UI.Library
+    -- The Auto Play tab edits only its own unit settings; the Stadium tab keeps a separate set (cfg.unit_stadium), also inside a Stadium match.
+    local V = {}
+    for _, f in FIELDS do V[f] = view(f, function() return cfg.unit end) end
     local function set(key, after) return function(v) cfg[key] = v Core.save_config() if after then after(v) end end end
     local function perSlot(box, field, title, min, max)
         for i = 1, 6 do
-            box:AddSlider(("AP_%s%d"):format(field, i), { Text = ("%s %d"):format(title, i), Default = cfg[field][i], Min = min, Max = max, Rounding = 0,
-                Callback = function(v) cfg[field][i] = v Core.save_config() end })
+            box:AddSlider(("AP_%s%d"):format(field, i), { Text = ("%s %d"):format(title, i), Default = V[field][i], Min = min, Max = max, Rounding = 0,
+                Callback = function(v) V[field][i] = v Core.save_config() end })
         end
     end
 
@@ -277,7 +284,7 @@ if Tabs then
         sel = i
         mainStrip.sel = i
         loading = true
-        for field, s in sliders do s:SetValue(cfg[field][i]) end
+        for field, s in sliders do s:SetValue(V[field][i]) end
         loading = false
         paintStrip(mainStrip)
     end
@@ -301,10 +308,10 @@ if Tabs then
     end)
 
     local function perUnit(box, field, title, min, max)
-        sliders[field] = box:AddSlider("AP_" .. field, { Text = title, Default = cfg[field][1], Min = min, Max = max, Rounding = 0,
+        sliders[field] = box:AddSlider("AP_" .. field, { Text = title, Default = V[field][1], Min = min, Max = max, Rounding = 0,
             Callback = function(v)
                 if loading then return end
-                cfg[field][sel] = v
+                V[field][sel] = v
                 Core.save_config()
                 if AutoPlay.refreshLists then AutoPlay.refreshLists() end
             end })
@@ -379,10 +386,11 @@ if Tabs then
     -- Order lists: Script = the hub decides, Custom = your order. Use / Skip leaves a unit in or out, the arrows move it.
     local lists = {}
     local S = lib.Scheme
-    local function ranked(field)
+    local function ranked(field, set)
+        set = set or V
         local s = { 1, 2, 3, 4, 5, 6 }
         table.sort(s, function(a, b)
-            if cfg[field][a] ~= cfg[field][b] then return cfg[field][a] < cfg[field][b] end
+            if set[field][a] ~= set[field][b] then return set[field][a] < set[field][b] end
             return a < b
         end)
         return s
@@ -390,7 +398,7 @@ if Tabs then
     local function syncSlider(field, slot)
         if slot ~= sel or not sliders[field] then return end
         loading = true
-        sliders[field]:SetValue(cfg[field][slot])
+        sliders[field]:SetValue(V[field][slot])
         loading = false
     end
     local function arrow(icon, fallback, x, parent)
@@ -408,8 +416,9 @@ if Tabs then
         return b
     end
     local USE, SKIP = { Color3.fromRGB(34, 72, 54), Color3.fromRGB(120, 230, 160) }, { Color3.fromRGB(78, 38, 48), Color3.fromRGB(240, 120, 130) }
-    local function makeList(title, icon, def)
-        local box = Tabs.AutoPlay:AddRightGroupbox(title, icon)
+    -- One order list in `box`. def.V = the unit set it edits (default: the Auto Play tab's). The Stadium tab builds its own (src/stadium.lua).
+    local function buildList(box, id, def)
+        local set = def.V or V
         box:AddLabel(def.hint, true)
         if def.extra then def.extra(box) end
         local frame = new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) })
@@ -426,9 +435,9 @@ if Tabs then
         end
         local function move(k, dir)
             if not def.isCustom() or not rows[k + dir] then return end
-            local s = ranked(def.field)
-            for rank, slot in s do cfg[def.field][slot] = rank end -- ties become a strict order first
-            cfg[def.field][s[k]], cfg[def.field][s[k + dir]] = k + dir, k
+            local s = ranked(def.field, set)
+            for rank, slot in s do set[def.field][slot] = rank end -- ties become a strict order first
+            set[def.field][s[k]], set[def.field][s[k + dir]] = k + dir, k
             Core.save_config()
             L.refresh()
         end
@@ -455,7 +464,7 @@ if Tabs then
                 local on = (n == 2) == custom
                 b.BackgroundTransparency, b.BackgroundColor3, b.TextColor3 = on and 0 or 1, S.AccentColor, on and S.BackgroundColor or S.FontColor
             end
-            for k, slot in custom and ranked(def.field) or { 1, 2, 3, 4, 5, 6 } do
+            for k, slot in custom and ranked(def.field, set) or { 1, 2, 3, 4, 5, 6 } do
                 local r, skip = rows[k], def.skipped(slot)
                 local d = lastEq[slot] and units[lastEq[slot]]
                 r.slot = slot
@@ -467,15 +476,18 @@ if Tabs then
                 r.up.Visible, r.down.Visible = custom and k > 1, custom and k < 6
             end
         end
-        box:AddUIPassthrough("AP_" .. def.field .. "_list", { Instance = frame, Height = 244 })
+        box:AddUIPassthrough(id, { Instance = frame, Height = 244 })
         table.insert(lists, L)
+        return L
     end
+    local function makeList(title, icon, def) return buildList(Tabs.AutoPlay:AddRightGroupbox(title, icon), "AP_" .. def.field .. "_list", def) end
+    function AutoPlay.addOrderList(box, id, def) return buildList(box, id, def) end
     makeList("Place Order", "list-ordered", {
         field = "order", hint = "Script = hotbar order. Custom = your order, kept per unit. Skip leaves the unit out.",
         isCustom = function() return cfg.place_custom end,
         setCustom = function(v) cfg.place_custom = v Core.save_config() end,
-        skipped = function(slot) return cfg.limit[slot] == -1 end,
-        toggle = function(slot) cfg.limit[slot] = cfg.limit[slot] == -1 and 0 or -1 Core.save_config() syncSlider("limit", slot) end,
+        skipped = function(slot) return V.limit[slot] == -1 end,
+        toggle = function(slot) V.limit[slot] = V.limit[slot] == -1 and 0 or -1 Core.save_config() syncSlider("limit", slot) end,
     })
     makeList("Upgrade Order", "arrow-up-narrow-wide", {
         field = "uorder", hint = "Script = the Upgrade Method (Behavior tab) decides. Custom = your order, kept per unit. Skip never upgrades the unit.",
@@ -488,8 +500,8 @@ if Tabs then
             local m = v and METHODS[4] or (cfg.method_script ~= METHODS[4] and cfg.method_script or METHODS[1])
             lib.Options.AP_Method:SetValue(m) -- the dropdown writes cfg.method and refreshes the lists
         end,
-        skipped = function(slot) return cfg.ulimit[slot] == -2 end,
-        toggle = function(slot) cfg.ulimit[slot] = cfg.ulimit[slot] == -2 and 0 or -2 Core.save_config() syncSlider("ulimit", slot) end,
+        skipped = function(slot) return V.ulimit[slot] == -2 end,
+        toggle = function(slot) V.ulimit[slot] = V.ulimit[slot] == -2 and 0 or -2 Core.save_config() syncSlider("ulimit", slot) end,
     })
     function AutoPlay.refreshLists() for _, L in lists do L.refresh() end end
     lastEq = equipped()
@@ -1636,7 +1648,7 @@ local function pickUpgrade(list, money, rate)
     if not first or money >= first.cost then return first end
     local methodNow = stad() and Hub.Stadium.cfg().method or cfg.method
     if methodNow == METHODS[4] then -- Custom order: One at a time waits for the first unit, otherwise the first affordable in the list's order
-        if not cfg.upgrade_one then for _, e in list do if money >= e.cost then return e end end end
+        if not (stad() and Hub.Stadium.cfg().upgrade_one or not stad() and cfg.upgrade_one) then for _, e in list do if money >= e.cost then return e end end end
         return first
     end
     if methodNow == METHODS[1] then -- anything affordable, in the list's order (farms first, then the cheapest)
@@ -1719,7 +1731,8 @@ end
 -- Map Picker > Rescan This Map: scan the map you are in again.
 AutoPlay.METHODS = METHODS
 function AutoPlay.slotUnit(i) return slotUnit[i] end
-function AutoPlay.stadiumUnits() cfg.unit_stadium = cfg.unit_stadium or {} return cfg.unit_stadium end
+function AutoPlay.stadiumUnits() return stadiumSet() end
+AutoPlay.stadiumView = SV -- slot -> value views of the Stadium set (limit, ulimit, wave, uwave, order, uorder)
 function AutoPlay.rescan()
     local sig = arenaSig()
     if #lanes == 0 or sig ~= laneSig then lanes, laneSig = loadLanes(), sig end

@@ -9,11 +9,16 @@ local env = getgenv()
 
 local cfg = Core.config.stadium or {}
 Core.config.stadium = cfg
-for k, v in { on = false, mode = "Fight", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0, defenses = true } do
+for k, v in { on = false, mode = "Fight", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0, defenses = true, upgrade_one = false } do
     if cfg[k] == nil then cfg[k] = v end
 end
 
-if cfg.ring == 22 then cfg.ring = 0 end -- 22 was the first default; 0 now means right alongside the base
+if cfg.ring == 22 then cfg.ring = 0 end
+-- Place Order list: Script = hotbar order, Custom = the list's order (same as the Auto Play tab). Anyone who set an order with the old sliders starts on Custom.
+if cfg.place_custom == nil then
+    cfg.place_custom = false
+    for _, u in (Core.config.autoplay and Core.config.autoplay.unit_stadium) or {} do if u.order then cfg.place_custom = true end end
+end -- 22 was the first default; 0 now means right alongside the base
 local Stadium = {}
 function Stadium.cfg() return cfg end -- read by src/autoplay.lua
 local function alive() return env.ZenoHub == Hub end
@@ -212,7 +217,12 @@ if T then
     local AP = Hub.AutoPlay
     local box = T:AddRightGroupbox("Auto Play Settings", "bot")
     box:AddToggle("StadiumUpgrade", { Text = "Enable Auto Upgrade", Tooltip = "Upgrades the placed units in Stadium matches.", Default = cfg.upgrade, Callback = set("upgrade") })
-    box:AddDropdown("StadiumMethod", { Text = "Upgrade Method", Tooltip = "Same choices as the Auto Play tab. Customize order follows the Upgrade Order numbers below.", Values = AP and AP.METHODS or { cfg.method }, Default = cfg.method, Callback = set("method") })
+    box:AddDropdown("StadiumMethod", { Text = "Upgrade Method", Tooltip = "Same choices as the Auto Play tab. Customize order follows the Upgrade Order list.", Values = AP and AP.METHODS or { cfg.method }, Default = cfg.method, Callback = function(v)
+        cfg.method = v
+        if AP and v ~= AP.METHODS[4] then cfg.method_script = v end -- what Script in the Upgrade Order list returns to
+        Core.save_config()
+        if AP and AP.refreshLists then AP.refreshLists() end
+    end })
     box:AddSlider("StadiumRing", { Text = "Distance From Base", Tooltip = "0 = right alongside the base circle. Otherwise how many studs from the base the unit groups stand, on the enemy paths. Farm units stand on the side away from the paths.", Default = cfg.ring, Min = 0, Max = 60, Rounding = 0, Callback = set("ring") })
     local sel, loading, sliders = 1, false, {}
     local function entry(create)
@@ -227,34 +237,32 @@ if T then
         { "ulimit", "Upgrade Cap", -2, 12, "Level to stop at. 0 = maximum, -1 = after the other units, -2 = never." },
         { "wave", "Place on Wave", 0, 60, "Wave the unit starts being placed. 0 = from the start." },
         { "uwave", "Upgrade on Wave", 0, 60, "Wave the unit starts being upgraded. 0 = from the start." },
-        { "order", "Place Order", 1, 6, "Who is placed first: 1 goes first. Groups are filled in this order." },
-        { "uorder", "Upgrade Order", 1, 6, "Used by the Customize order method: 1 is upgraded first." },
     }
     local function value(f)
         local e = entry()
         local v = e and e[f[1]]
         if v ~= nil then return v end
-        return (f[1] == "order" or f[1] == "uorder") and sel or 0
+        return 0
     end
     local function refresh()
         loading = true
         for _, f in FIELDS do if sliders[f[1]] then sliders[f[1]]:SetValue(value(f)) end end
         loading = false
     end
-    -- Same layout as the Auto Play tab: the hotbar portrait strip, then Caps / Waves tabs for the clicked unit (plus an Order tab: the Auto Play tab keeps its orders in lists).
+    -- Same layout as the Auto Play tab: the hotbar portrait strip, then Caps / Waves tabs for the clicked unit, then the Place / Upgrade Order lists.
     local units = T:AddRightGroupbox("Units", "users")
     if AP and AP.addStrip then AP.addStrip(units, "StadiumUnitStrip", function(i) sel = i refresh() end) end
     local function perUnit(tab, name)
         local f
         for _, x in FIELDS do if x[1] == name then f = x end end
-        sliders[name] = tab:AddSlider("Stadium_" .. name, { Text = f[2], Tooltip = f[5], Default = name:find("order") and 1 or 0, Min = f[3], Max = f[4], Rounding = 0, Callback = function(v)
+        sliders[name] = tab:AddSlider("Stadium_" .. name, { Text = f[2], Tooltip = f[5], Default = 0, Min = f[3], Max = f[4], Rounding = 0, Callback = function(v)
             if loading then return end
             local e, st, id = entry(true)
             if not e then return end
-            local rank = name == "order" or name == "uorder"
-            if not rank and v == 0 then e[name] = nil else e[name] = v end
+            if v == 0 then e[name] = nil else e[name] = v end
             if next(e) == nil then st[id] = nil end
             Core.save_config()
+            if AP.refreshLists then AP.refreshLists() end -- Use / Skip in the order lists follows the caps
         end })
     end
     local per = T:AddRightTabbox()
@@ -267,10 +275,33 @@ if T then
     t2:AddLabel("Wave a unit starts being placed or upgraded. 0 = from the start.", true)
     perUnit(t2, "wave")
     perUnit(t2, "uwave")
-    local t3 = per:AddTab("Order")
-    t3:AddLabel("Place Order: 1 is placed first, and gets the first entry. Upgrade Order: used by the Customize order method, 1 is upgraded first.", true)
-    perUnit(t3, "order")
-    perUnit(t3, "uorder")
+    -- Place / Upgrade Order: the same lists as the Auto Play tab (src/autoplay.lua buildList), on the Stadium's own unit settings.
+    if AP and AP.addOrderList then
+        local SV = AP.stadiumView
+        local function sync() pcall(refresh) end
+        AP.addOrderList(T:AddRightGroupbox("Place Order", "list-ordered"), "Stadium_order_list", {
+            field = "order", V = SV, hint = "Script = hotbar order. Custom = your order, kept per unit; the first unit takes the first entry. Skip leaves the unit out.",
+            isCustom = function() return cfg.place_custom end,
+            setCustom = function(v) cfg.place_custom = v Core.save_config() end,
+            skipped = function(slot) return SV.limit[slot] == -1 end,
+            toggle = function(slot) SV.limit[slot] = SV.limit[slot] == -1 and 0 or -1 Core.save_config() sync() end,
+        })
+        AP.addOrderList(T:AddRightGroupbox("Upgrade Order", "arrow-up-narrow-wide"), "Stadium_uorder_list", {
+            field = "uorder", V = SV, hint = "Script = the Upgrade Method decides. Custom = your order, kept per unit. Skip never upgrades the unit.",
+            extra = function(b)
+                b:AddToggle("StadiumUpgradeOne", { Text = "One at a time", Default = cfg.upgrade_one, Callback = set("upgrade_one"),
+                    Tooltip = "Custom order only. On: the first unit in the list is upgraded first and the hub waits for the money. Off: buys the first affordable unit in your order." })
+            end,
+            isCustom = function() return cfg.method == AP.METHODS[4] end,
+            setCustom = function(v)
+                local m = v and AP.METHODS[4] or (cfg.method_script ~= AP.METHODS[4] and cfg.method_script or AP.METHODS[1])
+                Hub.UI.Library.Options.StadiumMethod:SetValue(m) -- the dropdown writes cfg.method and refreshes the lists
+            end,
+            skipped = function(slot) return SV.ulimit[slot] == -2 end,
+            toggle = function(slot) SV.ulimit[slot] = SV.ulimit[slot] == -2 and 0 or -2 Core.save_config() sync() end,
+        })
+        AP.refreshLists()
+    end
     task.spawn(function() -- refresh only when the team changes, so a slider being dragged is not reset
         local last
         while alive() do
