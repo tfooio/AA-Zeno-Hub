@@ -66,6 +66,8 @@ function RunLog.record(result)
         first_completion = result.first_completion,
         portal = details("Joiner", "portal_info"),
         dungeon = details("Dungeon", "info"),
+        -- Heaven's Stadium: Fight and Climb share the level id heavens_arena_climb; the real mode and floor are separate fields.
+        arena = ld._heavens_arena_mode and { mode = ld._heavens_arena_mode, floor = ld._heavens_arena_floor } or nil,
     }
 end
 
@@ -74,7 +76,8 @@ local unsub = Core.on("game_finished", function(result)
     local rec = RunLog.record(result)
     local line = HttpService:JSONEncode(rec) .. "\n"
     if isfile(RunLog.file) then appendfile(RunLog.file, line) else writefile(RunLog.file, line) end
-    Core.log("runlog:", rec.level, rec.victory and "win" or "loss", "waves", rec.waves)
+    local what = rec.arena and ("heavens_arena %s floor %s"):format(tostring(rec.arena.mode), tostring(rec.arena.floor)) or rec.level
+    Core.log("runlog:", what, rec.victory and "win" or "loss", "waves", rec.waves)
     Core.emit("run_finished", rec)
 end)
 table.insert(Hub.connections, { Disconnect = unsub })
