@@ -137,6 +137,12 @@ function Match.finish_chain(victory)
         if not ok then Core.log("ERROR finish check:", res) end
         return ok and res
     end
+    -- Stadium Auto Play: the end screen's Next Floor / Replay is the replay vote; the lobby when it is refused (src/stadium.lua).
+    if Hub.Stadium and Hub.Stadium.piloting() then
+        if check(can_replay) then table.insert(chain, { "set_game_finished_vote", "replay" }) end
+        table.insert(chain, { "teleport_back_to_lobby" })
+        return chain
+    end
     -- Auto Summer Hunt: replay, and the lobby when that is refused, regardless of the Next / Replay / Lobby toggles.
     if Hub.Summer and Hub.Summer.piloting() then
         if check(can_replay) then table.insert(chain, { "set_game_finished_vote", "replay" }) end
@@ -243,7 +249,7 @@ local function setGameSkip(on)
     Core.log("ERROR auto skip setting not accepted", on)
 end
 -- Auto Summer Hunt is one click (user, 2026-11-03): inside its Hunt the votes below run whatever the Game tab toggles say.
-local function forced() return (Hub.Summer ~= nil and Hub.Summer.piloting()) or (Hub.Takedown ~= nil and Hub.Takedown.piloting()) end
+local function forced() return (Hub.Summer ~= nil and Hub.Summer.piloting()) or (Hub.Takedown ~= nil and Hub.Takedown.piloting()) or (Hub.Stadium ~= nil and Hub.Stadium.piloting()) end
 local function skipOn() return cfg.wave_skip or forced() end
 if cfg.wave_skip and not skipStopped() then task.spawn(setGameSkip, true) end
 task.delay(3, function() -- Hub.Summer loads after this module

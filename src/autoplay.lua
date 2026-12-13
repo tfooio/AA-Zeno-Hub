@@ -10,6 +10,13 @@ local env = getgenv()
 local function six(f) local t = {} for i = 1, 6 do t[i] = f(i) end return t end
 local cfg = Core.config.autoplay or {}
 Core.config.autoplay = cfg
+-- Heaven's Stadium tab (src/stadium.lua): while it pilots a Stadium match, the unit caps and orders, Auto Upgrade and the upgrade method come from its own copy.
+local function stad() return Hub.Stadium ~= nil and Hub.Stadium.profile() end
+local function store()
+    if stad() then cfg.unit_stadium = cfg.unit_stadium or {} return cfg.unit_stadium end
+    return cfg.unit
+end
+local function upOn() return stad() and Hub.Stadium.cfg().upgrade or cfg.upgrade end
 local METHODS = { "Cheapest first (farms first)", "Smart (best value per yen)", "Hotbar left to right (until Max)", "Customize order (Upgrade Order)", "Round robin (lowest level first)" }
 local KINDS = { "Enemy path (auto)", "My saved position" }
 local PRIOS = { "Game default", "first", "last", "strongest", "weakest", "closest", "farthest" }
@@ -31,7 +38,7 @@ if cfg.place_custom == nil then
     cfg.place_custom = false
     for i = 1, 6 do if cfg.order[i] ~= i then cfg.place_custom = true end end
 end
-local function placeOrd(slot) return cfg.place_custom and cfg.order[slot] or slot end
+local function placeOrd(slot) return (stad() or cfg.place_custom) and cfg.order[slot] or slot end
 -- Stage types used to be stored under the Nousigi names.
 for key, v in cfg.kind do if v == "Middle Position" then cfg.kind[key] = "My saved position" elseif v == "Path (auto)" then cfg.kind[key] = nil end end
 -- v2: the default upgrade method became Smart; the old default was never a deliberate choice.
@@ -90,7 +97,7 @@ local function view(field)
     return setmetatable({}, {
         __index = function(_, slot)
             local id = slotUnit[slot]
-            local u = id and cfg.unit[id]
+            local u = id and store()[id]
             local v = u and u[field]
             if v ~= nil then return v end
             return rank and slot or 0
@@ -98,10 +105,10 @@ local function view(field)
         __newindex = function(_, slot, v)
             local id = slotUnit[slot]
             if not id then return end -- an empty slot has no unit to remember it for
-            local u = cfg.unit[id] or {}
-            cfg.unit[id] = u
+            local u = store()[id] or {}
+            store()[id] = u
             if not rank and v == 0 then u[field] = nil else u[field] = v end -- (a and nil or v would keep the 0)
-            if next(u) == nil then cfg.unit[id] = nil end
+            if next(u) == nil then store()[id] = nil end
         end,
     })
 end
@@ -198,30 +205,14 @@ if Tabs then
     -- Per unit: a strip of the six hotbar portraits (clones of the game's own hotbar viewports); click one to edit its limits.
     local units = Game.data("Units")
     local sel, loading = 1, false
-    local sliders, cells, shown, lastEq = {}, {}, "", {}
+    local sliders, shown, lastEq = {}, "", {}
     local strip = Tabs.AutoPlay:AddLeftGroupbox("Units", "users")
-    local picked = strip:AddLabel("Unit 1", true)
     local function new(class, props, parent)
         local o = Instance.new(class)
         for k, v in props do o[k] = v end
         o.Parent = parent
         return o
     end
-    local holder = new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) })
-    new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 5), VerticalAlignment = Enum.VerticalAlignment.Center }, holder)
-    for i = 1, 6 do
-        local b = new("TextButton", { Size = UDim2.new(1 / 6, -5, 1, 0), Text = "", AutoButtonColor = false, ClipsDescendants = true, LayoutOrder = i, BackgroundColor3 = lib.Scheme.MainColor })
-        new("UICorner", { CornerRadius = UDim.new(0, 10) }, b)
-        new("UIAspectRatioConstraint", { AspectType = Enum.AspectType.FitWithinMaxSize, DominantAxis = Enum.DominantAxis.Width }, b)
-        local line = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
-        new("TextLabel", { BackgroundTransparency = 1, Size = UDim2.fromOffset(16, 16), Position = UDim2.fromOffset(4, 2), Text = tostring(i), ZIndex = 5,
-            TextColor3 = Color3.new(1, 1, 1), TextSize = 13, FontFace = lib.Scheme.Font, TextXAlignment = Enum.TextXAlignment.Left, TextStrokeTransparency = 0.4 }, b)
-        b.Parent = holder
-        cells[i] = { btn = b, line = line }
-        b.MouseButton1Click:Connect(function() AutoPlay.selectSlot(i) end)
-    end
-    strip:AddUIPassthrough("AP_UnitStrip", { Instance = holder, Height = 62 })
-
     local function equipped()
         local ok, col = pcall(function()
             if Hub.mode == "match" then return Game.loader().load_client_service(script, "GUIService").session.collection.collection_profile_data end
@@ -238,14 +229,15 @@ if Tabs then
         return out
     end
     local function unitName(i, eq) local d = eq[i] and units[eq[i]] return d and d.name or "empty" end
-    local function paint(eq)
-        for i, c in cells do c.line.Color = i == sel and lib.Scheme.AccentColor or lib.Scheme.OutlineColor end
-        picked:SetText(("Unit %d: %s (its settings follow it into any slot or team)"):format(sel, unitName(sel, eq or equipped())))
+    local extra = {} -- every unit strip: { cells, sel, label }
+    local function paintStrip(e, eq)
+        for i, c in e.cells do c.line.Color = i == e.sel and lib.Scheme.AccentColor or lib.Scheme.OutlineColor end
+        e.label:SetText(("Unit %d: %s (its settings follow it into any slot or team)"):format(e.sel, unitName(e.sel, eq or equipped())))
     end
-    local function portraits(eq)
+    local function portraits(eq, cs)
         local hb = LP:FindFirstChild("PlayerGui") and LP.PlayerGui:FindFirstChild("spawn_units")
         hb = hb and hb:FindFirstChild("Lives") and hb.Lives.Frame.Units
-        for i, c in cells do
+        for i, c in cs do
             local old = c.btn:FindFirstChild("Portrait")
             if old then old:Destroy() end
             local src = hb and hb:FindFirstChild(tostring(i)) and hb[tostring(i)].Main:FindFirstChild("View")
@@ -257,12 +249,37 @@ if Tabs then
             end
         end
     end
+    -- A strip of the six hotbar portraits (clones of the game's own hotbar viewports) in `box`; clicking one calls onPick(slot). The Stadium tab builds its own (src/stadium.lua).
+    local function buildStrip(box, id, onPick)
+        local e = { cells = {}, sel = 1, label = box:AddLabel("Unit 1", true) }
+        local holder = new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) })
+        new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 5), VerticalAlignment = Enum.VerticalAlignment.Center }, holder)
+        for i = 1, 6 do
+            local b = new("TextButton", { Size = UDim2.new(1 / 6, -5, 1, 0), Text = "", AutoButtonColor = false, ClipsDescendants = true, LayoutOrder = i, BackgroundColor3 = lib.Scheme.MainColor })
+            new("UICorner", { CornerRadius = UDim.new(0, 10) }, b)
+            new("UIAspectRatioConstraint", { AspectType = Enum.AspectType.FitWithinMaxSize, DominantAxis = Enum.DominantAxis.Width }, b)
+            local line = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+            new("TextLabel", { BackgroundTransparency = 1, Size = UDim2.fromOffset(16, 16), Position = UDim2.fromOffset(4, 2), Text = tostring(i), ZIndex = 5,
+                TextColor3 = Color3.new(1, 1, 1), TextSize = 13, FontFace = lib.Scheme.Font, TextXAlignment = Enum.TextXAlignment.Left, TextStrokeTransparency = 0.4 }, b)
+            b.Parent = holder
+            e.cells[i] = { btn = b, line = line }
+            b.MouseButton1Click:Connect(function() e.sel = i paintStrip(e) onPick(i) end)
+        end
+        box:AddUIPassthrough(id, { Instance = holder, Height = 62 })
+        table.insert(extra, e)
+        portraits(lastEq, e.cells)
+        paintStrip(e, lastEq)
+        return e
+    end
+    function AutoPlay.addStrip(box, id, onPick) return buildStrip(box, id, onPick) end
+    local mainStrip = buildStrip(strip, "AP_UnitStrip", function(i) AutoPlay.selectSlot(i) end)
     function AutoPlay.selectSlot(i)
         sel = i
+        mainStrip.sel = i
         loading = true
         for field, s in sliders do s:SetValue(cfg[field][i]) end
         loading = false
-        paint()
+        paintStrip(mainStrip)
     end
     -- The hotbar changes when the team does (Teams / Team Equipper): rebuild the portraits when the six ids differ.
     task.spawn(function()
@@ -273,8 +290,7 @@ if Tabs then
                 local sig = table.concat({ eq[1] or "-", eq[2] or "-", eq[3] or "-", eq[4] or "-", eq[5] or "-", eq[6] or "-" }, ",")
                 if sig ~= shown then
                     shown, lastEq = sig, eq
-                    portraits(eq)
-                    paint(eq)
+                    for _, e in extra do portraits(eq, e.cells) paintStrip(e, eq) end
                     AutoPlay.selectSlot(sel) -- the selected slot may hold another unit now: show its settings
                     if AutoPlay.refreshLists then AutoPlay.refreshLists() end
                 end
@@ -583,7 +599,7 @@ local function hitR(def) return def.override_hitbox_radius or 1.87 end
 local function plannedRange(slot, h)
     local lvl = 0
     local lim = cfg.ulimit[slot] or 0
-    if cfg.upgrade and lim ~= -2 and h.def.upgrade then
+    if upOn() and lim ~= -2 and h.def.upgrade then
         lvl = lim > 0 and math.min(lim, #h.def.upgrade) or #h.def.upgrade
     end
     local range = h.def.range or 10
@@ -608,10 +624,81 @@ end
 
 ------------------------------------------------------------------ path
 -- Enemy lanes: _BASES.pve.LANES.<n> holds parts spawn, 1..k, final. Resampled every STEP studs; prog = 0 at the spawn, 1 at the base.
-local lanes = {}
+local lanes, laneSig = {}, nil
 function AutoPlay.lanes() return lanes end -- src/takedown.lua places its unit from the lane start
+local function buildLane(pts) -- pts = Vector3 route points, enemy side first; nil when too short
+    if #pts < 2 then return nil end
+    local samples, total = {}, 0
+    for i = 1, #pts - 1 do total += (pts[i + 1] - pts[i]).Magnitude end
+    local run = 0
+    for i = 1, #pts - 1 do
+        local a, b = pts[i], pts[i + 1]
+        local len = (b - a).Magnitude
+        for d = 0, len - 0.01, STEP do table.insert(samples, { p = a:Lerp(b, d / len), prog = (run + d) / total }) end
+        run += len
+    end
+    table.insert(samples, { p = pts[#pts], prog = 1 })
+    return { samples = samples, length = total, base = pts[#pts], first = pts[1] }
+end
+
+-- Heaven's Stadium (update 21.6, laneless levels): workspace._arena keeps the routes as "x1,z1,x2,z2,count;..." segments and the open spawn doors as "x,z;x,z".
+-- One lane per open door: start at the segment nearest the door, follow from -> to links until the base (_base_centre). Read live 2026-12-13.
+local function arenaSig()
+    local a = workspace:FindFirstChild("_arena")
+    return a and (tostring(a:GetAttribute("_routes")) .. tostring(a:GetAttribute("_open_doors")))
+end
+local function arenaLanes()
+    local a = workspace:FindFirstChild("_arena")
+    local routes, doors, base = a and a:GetAttribute("_routes"), a and a:GetAttribute("_open_doors"), a and a:GetAttribute("_base_centre")
+    if type(routes) ~= "string" or type(doors) ~= "string" or typeof(base) ~= "Vector3" then return {} end
+    local y = a:GetAttribute("_floor_y") or base.Y
+    local segs, byFrom = {}, {}
+    for seg in routes:gmatch("[^;]+") do
+        local x1, z1, x2, z2, n = seg:match("^%s*([%-%d.]+),([%-%d.]+),([%-%d.]+),([%-%d.]+),?([%-%d.]*)")
+        if x1 then
+            local s = { a = Vector2.new(tonumber(x1), tonumber(z1)), b = Vector2.new(tonumber(x2), tonumber(z2)), n = tonumber(n) or 1 }
+            table.insert(segs, s)
+            local key = ("%.0f,%.0f"):format(s.a.X, s.a.Y)
+            byFrom[key] = byFrom[key] or {}
+            table.insert(byFrom[key], s)
+        end
+    end
+    local function nextOf(pt, seen)
+        local best, bestD
+        for dx = -1, 1 do for dz = -1, 1 do
+            for _, s in byFrom[("%.0f,%.0f"):format(pt.X + dx, pt.Y + dz)] or {} do
+                local d = (s.a - pt).Magnitude
+                if not seen[s] and d <= 1.2 and (not best or s.n > best.n or (s.n == best.n and d < bestD)) then best, bestD = s, d end
+            end
+        end end
+        return best
+    end
+    local base2, out = Vector2.new(base.X, base.Z), {}
+    for door in doors:gmatch("[^;]+") do
+        local dx, dz = door:match("([%-%d.]+),([%-%d.]+)")
+        local start, startD = nil, 9
+        for _, s in segs do
+            local d = (s.a - Vector2.new(tonumber(dx), tonumber(dz))).Magnitude
+            if d < startD then start, startD = s, d end
+        end
+        if start then
+            local pts, seen, cur = { Vector3.new(start.a.X, y, start.a.Y) }, { [start] = true }, start
+            for _ = 1, 600 do
+                table.insert(pts, Vector3.new(cur.b.X, y, cur.b.Y))
+                if (cur.b - base2).Magnitude < 12 then break end
+                cur = nextOf(cur.b, seen)
+                if not cur then break end
+                seen[cur] = true
+            end
+            local lane = buildLane(pts)
+            if lane then table.insert(out, lane) end
+        end
+    end
+    return out
+end
 local function loadLanes()
-    local out = {}
+    local out = arenaLanes() -- Stadium: _BASES.pve.LANES holds one placeholder lane there, the arena routes win
+    if #out > 0 then return out end
     local root = workspace:FindFirstChild("_BASES") and workspace._BASES:FindFirstChild("pve")
     root = root and root:FindFirstChild("LANES")
     for _, lane in root and root:GetChildren() or {} do
@@ -626,19 +713,8 @@ local function loadLanes()
         if spawn then table.insert(pts, spawn.Position) end
         for _, p in num do table.insert(pts, p.Position) end
         if final then table.insert(pts, final.Position) end
-        if #pts >= 2 then
-            local samples, total = {}, 0
-            for i = 1, #pts - 1 do total += (pts[i + 1] - pts[i]).Magnitude end
-            local run = 0
-            for i = 1, #pts - 1 do
-                local a, b = pts[i], pts[i + 1]
-                local len = (b - a).Magnitude
-                for d = 0, len - 0.01, STEP do table.insert(samples, { p = a:Lerp(b, d / len), prog = (run + d) / total }) end
-                run += len
-            end
-            table.insert(samples, { p = pts[#pts], prog = 1 })
-            table.insert(out, { samples = samples, length = total, base = pts[#pts], first = pts[1] })
-        end
+        local lane = buildLane(pts)
+        if lane then table.insert(out, lane) end
     end
     return out
 end
@@ -936,6 +1012,16 @@ do
     end
 end
 
+-- Stadium: the base and the distance from its centre at which units stand (0 = just outside the base circle: _base_keep_out + 0.8 studs).
+local function arenaRing()
+    local a = workspace:FindFirstChild("_arena")
+    local base = a and a:GetAttribute("_base_centre")
+    if typeof(base) ~= "Vector3" then return nil end
+    local ring = Hub.Stadium.cfg().ring
+    if ring <= 0 then ring = (tonumber(a:GetAttribute("_base_keep_out")) or 9) + 0.8 end
+    return base, ring
+end
+
 -- Candidate spots for a slot, nearest first. `center` is the origin: the path point at Distance Percentage, or a saved position.
 -- Ground units may stand on ground within Ground Percentage of their range from it, hill units (and units that use either) on
 -- hills within Hill Percentage; `boost` widens both radii when nothing in the pass before passed the hitbox check. Candidates are
@@ -996,7 +1082,7 @@ local function rank(slot, h, placed, center, around, boost, picked)
         for _, pl in placed do
             if rankOf(pl) == pass then
                 local dist = packed() and gapFor(pl.r, r0) or (pl.r + r0 + cfg.margin + 0.1)
-                local lift = pass == 1 and 2000 or (pass == 2 and 1000 or 0)
+                local lift = stad() and 0 or (pass == 1 and 2000 or (pass == 2 and 1000 or 0)) -- Stadium: copies are spread over the entries, not stacked
                 for _, dir in DIRS do touching(pl.pos.X + dir[1] * dist, pl.pos.Z + dir[2] * dist, dir[3], lift) end
             end
         end
@@ -1032,15 +1118,52 @@ local function rank(slot, h, placed, center, around, boost, picked)
         end
     end
     if hillFirst then for _, c in out do if c.cls == "H" then c.score += 1e7 end end end
+    if stad() then -- units line the base circle: a spot off the ring loses 4 points per stud
+        local base, ring = arenaRing()
+        if base then
+            for _, c in out do c.score -= 4 * math.abs((Vector3.new(c.pos.X, 0, c.pos.Z) - Vector3.new(base.X, 0, base.Z)).Magnitude - ring) end
+        end
+    end
     table.sort(out, function(a, b) return a.score > b.score end)
     return out
 end
 
 -- Ghost check (road, bounds) plus hitbox spacing to every unit standing, planned or just placed: unit hitboxes are not
 -- reachable by the ghost query (the server refused such spots), so spacing is measured by distance.
+-- Stadium: the arena lists its cover and walls as "x0,z0,x1,z1;..." rectangles and keeps a circle around the base (_base_keep_out) free; a spot inside any
+-- of them is refused by the game ("Cannot place unit here!"), so it is dropped here before any call.
+local arenaGeo, arenaGeoSig
+local function arenaBlocked(pos, r)
+    local a = workspace:FindFirstChild("_arena")
+    if not a then return false end
+    local sig = tostring(a:GetAttribute("_cover")) .. tostring(a:GetAttribute("_walls"))
+    if sig ~= arenaGeoSig then
+        arenaGeoSig, arenaGeo = sig, {}
+        for _, attr in { "_cover", "_walls" } do
+            for rect in tostring(a:GetAttribute(attr) or ""):gmatch("[^;]+") do
+                local x0, z0, x1, z1 = rect:match("([%-%d.]+),([%-%d.]+),([%-%d.]+),([%-%d.]+)")
+                if x0 then
+                    x0, z0, x1, z1 = tonumber(x0), tonumber(z0), tonumber(x1), tonumber(z1)
+                    table.insert(arenaGeo, { math.min(x0, x1), math.min(z0, z1), math.max(x0, x1), math.max(z0, z1) })
+                end
+            end
+        end
+    end
+    for _, q in arenaGeo do
+        if pos.X > q[1] - r and pos.X < q[3] + r and pos.Z > q[2] - r and pos.Z < q[4] + r then return true end
+    end
+    local base = a:GetAttribute("_base_centre")
+    if typeof(base) == "Vector3" then
+        local keep = tonumber(a:GetAttribute("_base_keep_out")) or 9
+        if (Vector3.new(pos.X, 0, pos.Z) - Vector3.new(base.X, 0, base.Z)).Magnitude < keep + 0.3 then return true end -- the unit centre only has to clear the circle itself, not its own radius
+    end
+    return false
+end
+
 local function spotFree(c, h, virtual)
     if (blacklist[c.key] or 0) > os.clock() then return false end
     local r = hitR(h.def)
+    if stad() and arenaBlocked(c.pos, r) then return false end
     local pk = packed()
     if touches(c.pos, r, pk) then return false end
     local m = cfg.margin
@@ -1076,7 +1199,86 @@ local function pickedSpot(h)
 end
 
 -- Where a slot's units are centered: the unit's picked spot, slot position, Middle Position (cluster tightly when the type says so), else the path point.
+-- Stadium: everything stands near the base. One group per open door (units take the lanes in turn, in place order), a unique unit between the groups,
+-- farm units on the side of the base away from every route. Anchors = the lane point about Stadium "ring" studs from the base; the usual packing runs around them.
+-- The directions enemies reach the base from: route segments near the base are bucketed by angle (20 degrees, weighted by their route count), neighbouring
+-- busy buckets form one entry. Following each door's lane does not work: at a fork the lane builder takes the busiest branch, so every door ends up on one side.
+local function entryAnchors(a, base, ring)
+    local w, sx, sz = {}, {}, {}
+    for i = 0, 17 do w[i], sx[i], sz[i] = 0, 0, 0 end
+    for seg in tostring(a:GetAttribute("_routes")):gmatch("[^;]+") do
+        local x1, z1, _, _, n = seg:match("^%s*([%-%d.]+),([%-%d.]+),([%-%d.]+),([%-%d.]+),?([%-%d.]*)")
+        if x1 then
+            n = tonumber(n) or 1
+            local dx, dz = tonumber(x1) - base.X, tonumber(z1) - base.Z
+            local d = math.sqrt(dx * dx + dz * dz)
+            if d >= ring - 4 and d <= ring + 26 and d > 0 then
+                local b = math.floor((math.deg(math.atan2(dz, dx)) % 360) / 20)
+                w[b] += n sx[b] += dx / d * n sz[b] += dz / d * n
+            end
+        end
+    end
+    local top, totx, totz = 0, 0, 0
+    for i = 0, 17 do top = math.max(top, w[i]) totx += sx[i] totz += sz[i] end
+    if top == 0 then return {} end
+    local out = {}
+    local function on(i) return w[i % 18] >= top * 0.2 end
+    for i = 0, 17 do
+        if on(i) and not on(i - 1) then
+            local gw, gx, gz, j = 0, 0, 0, i
+            while on(j) and j - i < 18 do gw += w[j % 18] gx += sx[j % 18] gz += sz[j % 18] j += 1 end
+            if gx ~= 0 or gz ~= 0 then table.insert(out, { w = gw, dir = Vector3.new(gx, 0, gz).Unit }) end
+        end
+    end
+    if #out == 0 and (totx ~= 0 or totz ~= 0) then out[1] = { w = 1, dir = Vector3.new(totx, 0, totz).Unit } end
+    table.sort(out, function(p, q) return p.w > q.w end)
+    local anchors = {}
+    for i, e in out do anchors[i] = Vector3.new(base.X + e.dir.X * ring, base.Y, base.Z + e.dir.Z * ring) end
+    return anchors
+end
+AutoPlay.entryAnchors = function(ring) -- for checks from the executor
+    local a = workspace:FindFirstChild("_arena")
+    local base = a and a:GetAttribute("_base_centre")
+    return typeof(base) == "Vector3" and entryAnchors(a, base, ring or 13) or {}
+end
+
+local copyNo = 0 -- Stadium: copies of this unit already standing (set by place / planSpots before centerFor): copy k takes entry n + k, so copies spread over the entries
+-- Stadium: everything near the base. One group per entry (units take the entries in turn, in place order), a unique unit between the groups, farm units on
+-- the side of the base away from every entry. Anchors sit `ring` studs from the base; the usual packing runs around them.
+local function arenaCenter(slot, h)
+    local a = workspace:FindFirstChild("_arena")
+    local base = a and a:GetAttribute("_base_centre")
+    if typeof(base) ~= "Vector3" then return nil end
+    local function flat(v) return Vector3.new(v.X, 0, v.Z) end
+    local _, ring = arenaRing()
+    local anchors = entryAnchors(a, base, ring)
+    if #anchors == 0 then return nil end
+    if isFarm(h.def) then
+        local sum = Vector3.zero
+        for _, p in anchors do sum += (flat(p) - flat(base)).Unit end
+        local d1 = (flat(anchors[1]) - flat(base)).Unit
+        local dir = sum.Magnitude > 0.3 and -sum.Unit or Vector3.new(-d1.Z, 0, d1.X)
+        return Vector3.new(base.X + dir.X * (ring + 3), base.Y, base.Z + dir.Z * (ring + 3))
+    end
+    if placementCap(h) == 1 and #anchors > 1 then
+        local sum = Vector3.zero
+        for _, p in anchors do sum += (flat(p) - flat(base)).Unit end
+        local d1 = (flat(anchors[1]) - flat(base)).Unit
+        local dir = sum.Magnitude > 0.3 and sum.Unit or Vector3.new(-d1.Z, 0, d1.X) -- entries opposite each other: a point between them along the ring
+        return Vector3.new(base.X + dir.X * ring, base.Y, base.Z + dir.Z * ring)
+    end
+    local n = 0 -- damage units placed before this one
+    for sl, o in hb or {} do
+        if sl ~= slot and not isFarm(o.def) and placementCap(o) ~= 1 and (placeOrd(sl) < placeOrd(slot) or (placeOrd(sl) == placeOrd(slot) and sl < slot)) then n += 1 end
+    end
+    return anchors[(n + copyNo) % #anchors + 1]
+end
+
 local function centerFor(slot, h)
+    if stad() then
+        local ok, c = pcall(arenaCenter, slot, h)
+        if ok and c then return c, false end
+    end
     local picked = h and pickedSpot(h)
     if picked then return picked, true, true end
     local key = stageKey()
@@ -1106,6 +1308,8 @@ local slotBlock = {} -- slot -> os.clock() until which the slot is not tried aga
 local noSpot = {} -- slot -> "no spot" results in a row this match (the retry wait doubles)
 local BOOSTS = { 1, 2, 4, 100 }
 local function place(slot, h, units, live)
+    copyNo = 0
+    for _, u in units do if isCopy(u, h) then copyNo += 1 end end
     local center, around, picked = centerFor(slot, h) -- picked: every copy of the unit packs around its Map Picker spot
     if not center then return false, "no position" end
     local placed = placedList(units)
@@ -1366,7 +1570,7 @@ local function upgradeList(units)
             end
         end
     end
-    local method = cfg.method
+    local method = stad() and Hub.Stadium.cfg().method or cfg.method
     table.sort(list, function(a, b)
         if a.late ~= b.late then return b.late end
         local ta = (a.farm or (method == METHODS[1] and a.isfarm)) and 0 or 1
@@ -1398,11 +1602,12 @@ end
 local function pickUpgrade(list, money, rate)
     local first = list[1]
     if not first or money >= first.cost then return first end
-    if cfg.method == METHODS[4] then -- Custom order: One at a time waits for the first unit, otherwise the first affordable in the list's order
+    local methodNow = stad() and Hub.Stadium.cfg().method or cfg.method
+    if methodNow == METHODS[4] then -- Custom order: One at a time waits for the first unit, otherwise the first affordable in the list's order
         if not cfg.upgrade_one then for _, e in list do if money >= e.cost then return e end end end
         return first
     end
-    if cfg.method == METHODS[1] then -- anything affordable, in the list's order (farms first, then the cheapest)
+    if methodNow == METHODS[1] then -- anything affordable, in the list's order (farms first, then the cheapest)
         for _, e in list do if money >= e.cost then return e end end
         return first
     end
@@ -1480,8 +1685,12 @@ local function snapshot(force)
     pcall(writefile, path, SNAP_V .. body:sub(2)) -- the marker goes first so the next start can tell the version without decoding the file
 end
 -- Map Picker > Rescan This Map: scan the map you are in again.
+AutoPlay.METHODS = METHODS
+function AutoPlay.slotUnit(i) return slotUnit[i] end
+function AutoPlay.stadiumUnits() cfg.unit_stadium = cfg.unit_stadium or {} return cfg.unit_stadium end
 function AutoPlay.rescan()
-    if #lanes == 0 then lanes = loadLanes() end
+    local sig = arenaSig()
+    if #lanes == 0 or sig ~= laneSig then lanes, laneSig = loadLanes(), sig end
     if #lanes == 0 then return false end
     snapshot(true)
     return true
@@ -1498,7 +1707,8 @@ local function ensureReady()
         if ok and next(r) then hb = r end
     end
     if not hb then return false end
-    if #lanes == 0 then lanes = loadLanes() end
+    local sig = arenaSig()
+    if #lanes == 0 or sig ~= laneSig then lanes, laneSig = loadLanes(), sig end -- Stadium: the routes change with walls and doors
     if not ghost then setupGhost() end
     return true
 end
@@ -1532,7 +1742,8 @@ local function planSpots(units)
     for _, e in list do
         local lim = cfg.limit[e.slot]
         local cap = lim > 0 and math.min(lim, placementCap(e.h)) or placementCap(e.h)
-        for _ = (count[e.h.uuid] or 0) + 1, cap do
+        for k = (count[e.h.uuid] or 0) + 1, cap do
+            copyNo = k - 1
             local center, around, picked = centerFor(e.slot, e.h)
             if not center then break end
             local pl = placedList(units, virtual)
@@ -1706,10 +1917,13 @@ AutoPlay.sampleEnemies = sampleEnemies
 function AutoPlay.stats() return counts, { seen = trailSeen, off = trailOff } end
 local notified = false
 local START_HOLD = 1.5 -- seconds after the match starts before Auto Play places anything (see the glitch note in start)
+local function on() return cfg.enable or (Hub.Stadium ~= nil and Hub.Stadium.piloting()) end -- the Stadium tab can run it with the main switch off
+local looping = false
 function AutoPlay.start()
     runId += 1
     local myId = runId
-    local function live() return alive() and cfg.enable and runId == myId end
+    looping = true
+    local function live() return alive() and on() and runId == myId end
     task.spawn(function()
         for _ = 1, 40 do
             local ok, r = pcall(hotbar)
@@ -1751,7 +1965,7 @@ function AutoPlay.start()
                 local hold = holds()
                 if hold then status(hold) lastProgress = os.clock() task.wait(1) return end
                 local want, why = choose(list, money, rate)
-                local up = cfg.upgrade and pickUpgrade(upgradeList(units), money, rate)
+                local up = upOn() and pickUpgrade(upgradeList(units), money, rate)
                 if owed then
                     owed = false
                     if up and money >= up.cost then
@@ -1765,7 +1979,7 @@ function AutoPlay.start()
                     local placed, reason = place(want.slot, want.h, units, live)
                     if placed then
                         noSpot[want.slot] = nil
-                        owed = cfg.upgrade_place and cfg.upgrade
+                        owed = cfg.upgrade_place and upOn()
                         lastProgress = os.clock()
                         status(("placed slot %d %s%s"):format(want.slot, want.h.def.name or want.h.id, why and (" (" .. why .. ")") or ""))
                     else
@@ -1815,8 +2029,10 @@ function AutoPlay.start()
             task.wait(0.3)
         end
         if startConn then startConn:Disconnect() end
+        if runId == myId then looping = false end
     end)
 end
+function AutoPlay.ensureRunning() if not looping and on() then AutoPlay.start() end end -- src/stadium.lua
 
 -- One stats line per match for tuning (Data/autoplay_runs.log).
 table.insert(Hub.connections, game.ReplicatedStorage:WaitForChild("endpoints"):WaitForChild("server_to_client"):WaitForChild("game_finished").OnClientEvent:Connect(function(data)
