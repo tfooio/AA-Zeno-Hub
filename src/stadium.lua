@@ -171,7 +171,7 @@ end
 task.spawn(function()
     while alive() do
         task.wait(2)
-        if Hub.mode == "lobby" and cfg.on and os.clock() > busyUntil then
+        if Hub.mode == "lobby" and cfg.on and os.clock() > busyUntil and not (Hub.Halloween and Hub.Halloween.wantsChallenge and Hub.Halloween.wantsChallenge()) then
             busyUntil = os.clock() + 25 -- a teleport takes a few seconds; a refused call is retried after this
             local ok, err = pcall(enter)
             if not ok then log("ERROR enter", err) end

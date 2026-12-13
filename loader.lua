@@ -170,6 +170,9 @@ if not ok then Hub.Core.log("ERROR misty:", err) end
 ok, err = xpcall(function() Hub.Stadium = Hub.require("stadium") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR stadium:", err) end
 
+ok, err = xpcall(function() Hub.Halloween = Hub.require("halloween") end, debug.traceback)
+if not ok then Hub.Core.log("ERROR halloween:", err) end
+
 ok, err = xpcall(function() Hub.Party = Hub.require("party") end, debug.traceback)
 if not ok then Hub.Core.log("ERROR party:", err) end
 

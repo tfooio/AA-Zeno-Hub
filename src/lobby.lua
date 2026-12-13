@@ -532,6 +532,7 @@ function Lobby.hold()
     if miss then return true end
     local why = busy()
     if not why and Hub.Summer and Hub.Summer.busy then why = Hub.Summer.busy() end
+    if not why and Hub.Halloween and Hub.Halloween.busy then why = Hub.Halloween.busy() end
     if not why then waitSince = nil return false end
     if not waitSince then waitSince = os.clock() Core.log("lobby: joins wait for", why) end
     return os.clock() - waitSince < WAIT_CAP
