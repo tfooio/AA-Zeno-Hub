@@ -641,57 +641,9 @@ if LOBBY then
     end)
 end
 
--- Auto Sell Skins (user, 2026-11-02). The game has no sell for skins, only "Confirm Delete" (delete_unique_items with a list of item uuids, read from its
--- inventory UI code). Only this event's skins of the ticked rarities, and one copy of a skin is always kept while an owned unit that can wear it
--- (never a unit that can still evolve) has no summer skin on yet.
-local ITEMS, SKIN = Game.data("Items"), Game.data("Skins")
-local function skinsToSell()
-    local pd = profile()
-    local owned = pd.collection.owned_units
-    local by = {}
-    for _, it in pd.inventory.unique_items do
-        local use = ITEMS[it.item_id] and ITEMS[it.item_id].usage
-        local sk = use and use.type == "apply_skin" and SKIN[use.skin_id]
-        if sk and sk._skin_set == "summer2" and cfg.sellSkins.rarity[sk._skin_rarity] then
-            by[sk.id] = by[sk.id] or { sk = sk, uuids = {} }
-            table.insert(by[sk.id].uuids, it.uuid)
-        end
-    end
-    local list = {}
-    for _, e in by do
-        local needed = false
-        for _, o in owned do
-            if Hub.Skins.fits(e.sk, o.unit_id) and not Hub.Skins.canEvolve(o.unit_id) and not Hub.Skins.wearsSummer(o) then needed = true break end
-        end
-        for i = needed and 2 or 1, #e.uuids do table.insert(list, e.uuids[i]) end
-    end
-    return list
-end
-Summer.skinsToSell = skinsToSell
-local selling = false -- the loop and the summon both call it
-function Summer.sellSkins()
-    if selling then return 0 end
-    selling = true
-    local ok, res = pcall(function()
-        return Summer.sellSkinsNow()
-    end)
-    selling = false
-    if not ok then error(res, 0) end
-    return res
-end
-function Summer.sellSkinsNow()
-    local list = skinsToSell()
-    local pd = profile()
-    local function have() local n = 0 for _ in pd.inventory.unique_items do n += 1 end return n end
-    for i = 1, #list, 50 do
-        local chunk = { table.unpack(list, i, math.min(i + 49, #list)) }
-        local before = have()
-        call("delete_unique_items", chunk)
-        wait(function() return have() < before end, 4)
-        Core.log("summer: sold skins", #chunk, "items left", have())
-    end
-    return #list
-end
+local ITEMS = Game.data("Items")
+-- Auto Sell Skins (user, 2026-11-02): the shared code in src/skins.lua, this event's set summer2.
+function Summer.sellSkins() return Hub.Skins.sell("summer2", cfg.sellSkins.rarity, "summer") end
 if LOBBY then
     task.spawn(function()
         while alive() do

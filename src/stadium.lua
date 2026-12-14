@@ -225,8 +225,57 @@ local function ownPad()
     end
 end
 
+-- The main lobby is another place: the game's "Pick a Lobby" calls arena_lobby_enter(floor or nil when no lobby bracket yet, private) to teleport
+-- to the Stadium lobby (n_054a5aa2164cf show_arena_lobby_picker). Survival joins need a public lobby, everything else goes private.
+local function lobbyFloor()
+    local pd = Game.profile()
+    local data = pd and pd._heavens_arena
+    local core = Game.loader().load_core_service(script, "HeavensArenaCore")
+    local top = core.read(data)
+    if core.cleared_top(data) or core.lobby_bracket(top) ~= 0 then return top end
+    return nil
+end
+local function survivalJoin() return cfg.mode == "Join Survival" end
+
+-- Join Survival: someone else's lobby from the game's Browse list (get_survival_lobbies -> { id, host, host_name, players, max, kicked }),
+-- request_join_lobby(id) (n_d7cb22c3a090 _join). Joining is free; we never host, so no Host Key is spent. No open lobby for 2 minutes = a new public server.
+local noneSince
+local function inLobby()
+    local ok, m = pcall(function() return Game.loader().load_client_service(script, "LobbyServiceClient").current_lobby_model end)
+    return ok and m ~= nil and m.Parent ~= nil
+end
+local function joinSurvival()
+    if inLobby() then noneSince = nil say("in a Survival lobby: waiting for the host to start") return end
+    local ok, list = pcall(Game.invoke, "get_survival_lobbies")
+    local best
+    for _, l in ok and type(list) == "table" and list or {} do
+        if type(l) == "table" and type(l.id) == "string" and not l.kicked and (tonumber(l.players) or 0) < (tonumber(l.max) or 4)
+            and (not best or (tonumber(l.players) or 0) > (tonumber(best.players) or 0)) then best = l end
+    end
+    if best then
+        noneSince = nil
+        say(("joining %s's Survival lobby (%d/%d)"):format(tostring(best.host_name), tonumber(best.players) or 0, tonumber(best.max) or 4))
+        local ok2, res = pcall(Game.invoke, "request_join_lobby", best.id)
+        log("survival join", best.host_name, best.id, ok2, res)
+        return
+    end
+    noneSince = noneSince or os.clock()
+    if os.clock() - noneSince < 120 then say("no open Survival lobby yet, looking again") return end
+    noneSince = nil
+    say("no Survival lobby here: moving to another server")
+    local ok3, err = pcall(Game.invoke, "arena_lobby_switch", lobbyFloor() or 1, false)
+    log("survival: no lobby for 2 min, arena_lobby_switch", ok3, err)
+end
+
 local busyUntil = 0
 local function enter()
+    if not Game.loader().IsArenaLobby then
+        say("going to the Stadium lobby")
+        local ok, err = pcall(Game.invoke, "arena_lobby_enter", lobbyFloor(), not survivalJoin())
+        log("arena_lobby_enter", ok, err)
+        return
+    end
+    if survivalJoin() then return joinSurvival() end
     local floor = floorNow()
     if not floor then say("waiting for the profile") return end
     local mode = cfg.mode:lower()
@@ -245,7 +294,7 @@ task.spawn(function()
     while alive() do
         task.wait(2)
         if Hub.mode == "lobby" and cfg.on and os.clock() > busyUntil and not (Hub.Halloween and Hub.Halloween.wantsChallenge and Hub.Halloween.wantsChallenge()) then
-            busyUntil = os.clock() + 25 -- a teleport takes a few seconds; a refused call is retried after this
+            busyUntil = os.clock() + (survivalJoin() and Game.loader().IsArenaLobby and 10 or 25) -- a teleport takes a few seconds; a refused call is retried after this
             local ok, err = pcall(enter)
             if not ok then log("ERROR enter", err) end
         elseif Stadium.piloting() then
@@ -271,7 +320,7 @@ if T then
     local function set(key) return function(v) cfg[key] = v Core.save_config() end end
     local g = T:AddLeftGroupbox("Stadium Auto Play", "castle")
     g:AddToggle("StadiumOn", { Text = "Auto Play", Tooltip = "In the lobby it enters the mode below. In a Stadium match it places and upgrades your units around the enemy paths, starts the match, skips waves and replays. Only works in Heaven's Stadium.", Default = cfg.on, Callback = set("on") })
-    g:AddDropdown("StadiumMode", { Text = "Mode", Tooltip = "Fight replays a floor you cleared and loses no HP. Climb plays your next floor: a win moves you up, a loss costs HP and a floor.", Values = { "Fight", "Climb" }, Default = cfg.mode, Callback = set("mode") })
+    g:AddDropdown("StadiumMode", { Text = "Mode", Tooltip = "Fight replays a floor you cleared and loses no HP. Climb plays your next floor: a win moves you up, a loss costs HP and a floor. Join Survival joins other players' Survival lobbies (free, never spends a Host Key).", Values = { "Fight", "Climb", "Join Survival" }, Default = cfg.mode, Callback = set("mode") })
     g:AddToggle("StadiumHighest", { Text = "Highest Floor", Tooltip = "Fight: your best cleared floor. Climb: your next floor. Off uses the floor below.", Default = cfg.highest, Callback = set("highest") })
     g:AddSlider("StadiumFloor", { Text = "Floor", Default = cfg.floor, Min = 1, Max = 200, Rounding = 0, Callback = set("floor") })
     g:AddToggle("StadiumPlan", { Text = "Show Plan", Tooltip = "Draws where Auto Play would put your units around the enemy paths. Places nothing.", Default = false, Callback = function(v)

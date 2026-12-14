@@ -58,15 +58,17 @@ function Skins.pearlBoost(o)
     return PEARL[sk._skin_rarity] or 0
 end
 
--- Returns a list of { skin, item, unit, wearing } to apply.
-function Skins.plan()
+-- Returns a list of { skin, item, unit, wearing } to apply. match(sk): skins to put on (default the summer ones); keep(sk): a worn skin
+-- that is left alone (default the same summer ones).
+function Skins.plan(match, keep)
+    match, keep = match or isSummer, keep or match or isSummer
     local pd = profile()
     local owned = pd.collection.owned_units
     local bySkin = {}
     for _, it in pd.inventory.unique_items do
         local use = Items[it.item_id] and Items[it.item_id].usage
         local sk = use and use.type == "apply_skin" and SkinData[use.skin_id]
-        if sk and isSummer(sk) then
+        if sk and match(sk) then
             bySkin[sk.id] = bySkin[sk.id] or { sk = sk, items = {} }
             table.insert(bySkin[sk.id].items, it.uuid)
         end
@@ -89,7 +91,7 @@ function Skins.plan()
             taken[best] = true
             local worn = owned[best].skin and owned[best].skin._skin_id
             local wornSk = worn and SkinData[worn]
-            if worn ~= id and not (wornSk and isSummer(wornSk)) then
+            if worn ~= id and not (wornSk and keep(wornSk)) then
                 table.insert(plan, { skin = id, item = e.items[1], unit = best, unitId = owned[best].unit_id, wearing = worn })
             end
         end
@@ -104,6 +106,54 @@ local function waitFor(pred, sec)
         task.wait(0.25)
     end
     return false
+end
+
+-- Auto Sell Skins (Summer and Halloween tabs). The game has no sell for skins, only "Confirm Delete" (delete_unique_items with a list of item uuids).
+-- Only skins of one set and the ticked rarities; one copy of a skin is kept while an owned unit that can wear it (never one that can still evolve)
+-- wears no skin of that set yet.
+-- keepOne: always keep one copy of every skin (Halloween tab, user 2026-12-13).
+function Skins.toSell(set, rarity, keepOne)
+    local pd = profile()
+    local by = {}
+    for _, it in pd.inventory.unique_items do
+        local use = Items[it.item_id] and Items[it.item_id].usage
+        local sk = use and use.type == "apply_skin" and SkinData[use.skin_id]
+        if sk and sk._skin_set == set and rarity[sk._skin_rarity] then
+            by[sk.id] = by[sk.id] or { sk = sk, uuids = {} }
+            table.insert(by[sk.id].uuids, it.uuid)
+        end
+    end
+    local list = {}
+    for _, e in by do
+        local needed = keepOne == true
+        for _, o in needed and {} or pd.collection.owned_units do
+            local worn = o.skin and SkinData[o.skin._skin_id]
+            if fits(e.sk, o.unit_id) and not evolvesTo[o.unit_id] and not (worn and worn._skin_set == set) then needed = true break end
+        end
+        for i = needed and 2 or 1, #e.uuids do table.insert(list, e.uuids[i]) end
+    end
+    return list
+end
+local selling = false -- a tab's loop and its banner summon both call it
+function Skins.sell(set, rarity, tag, keepOne)
+    if selling then return 0 end
+    selling = true
+    local ok, res = pcall(function()
+        local list = Skins.toSell(set, rarity, keepOne)
+        local pd = profile()
+        local function have() local n = 0 for _ in pd.inventory.unique_items do n += 1 end return n end
+        for i = 1, #list, 50 do
+            local chunk = { table.unpack(list, i, math.min(i + 49, #list)) }
+            local before = have()
+            Game.invoke("delete_unique_items", chunk)
+            waitFor(function() return have() < before end, 4)
+            Core.log(tag .. ": sold skins", #chunk, "items left", have())
+        end
+        return #list
+    end)
+    selling = false
+    if not ok then error(res, 0) end
+    return res
 end
 
 -- One unit, always put back on its slot. Returns true when the skin is on.
@@ -126,11 +176,11 @@ local function apply(step)
     return done
 end
 
-function Skins.run()
+function Skins.run(match, keep, label)
     if busy or Hub.mode ~= "lobby" then return end
     busy = true
     local ok, err = pcall(function()
-        local plan = Skins.plan()
+        local plan = Skins.plan(match, keep)
         if #plan == 0 then return end -- also called before every Hunt: say nothing when there is nothing to do
         local done = 0
         for _, step in plan do
@@ -143,7 +193,7 @@ function Skins.run()
                 Core.log("ERROR skins: could not put", step.skin, "on", name)
             end
         end
-        Hub.UI.Library:Notify(("Summer skins: %d of %d applied"):format(done, #plan), 6)
+        Hub.UI.Library:Notify(("%s skins: %d of %d applied"):format(label or "Summer", done, #plan), 6)
     end)
     busy = false
     if not ok then Core.log("ERROR skins", err) end

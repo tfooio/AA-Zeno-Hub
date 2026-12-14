@@ -11,6 +11,8 @@ Core.config.halloween = cfg
 cfg.banner = cfg.banner or { enable = false, keep = 0 } -- Halloween2026: 100 Halloween Candies a pull
 cfg.candy = cfg.candy or { enable = false, keep = 0, items = {}, known = {} } -- event_shop2: the 3,500 candy items
 cfg.shop = cfg.shop or { enable = false, keep = 0, items = {}, prio = {} } -- Stadium shop, paid with arena_ticket
+cfg.sellSkins = cfg.sellSkins or { enable = false, rarity = { Rare = true } } -- Auto Sell Skins, as on the Summer tab
+cfg.equip = cfg.equip or { enable = false, all = false } -- Auto Equip Halloween Skins / also the older Halloween skins
 cfg.challenge = cfg.challenge or { enable = false, ids = {}, known = {} } -- NPC challenges of the Stadium lobby (Pink Gunner, ...)
 
 local Halloween = {}
@@ -37,6 +39,14 @@ local function owned(id)
     return ok and n or 0
 end
 
+-- Auto Sell Skins: the banner's capsule is capsule_halloween3, so this event's skins are set halloween3 (older halloween2 ones are left alone).
+-- One copy of every skin always stays (user, 2026-12-13), so the equip below never runs out.
+function Halloween.sellSkins() return Hub.Skins.sell("halloween3", cfg.sellSkins.rarity, "halloween", true) end
+-- Auto Equip: the Summer tab's equip (src/skins.lua) with Halloween skins. A unit wearing a Halloween or this summer's skin is left alone.
+local function isHalloween(sk) return sk._skin_set == "halloween3" or (cfg.equip.all and (sk._skin_set == "halloween2" or sk.id:find("_halloween$") ~= nil)) end
+local function keepWorn(sk) return isHalloween(sk) or sk._skin_set == "halloween2" or sk._skin_set == "summer2" end
+function Halloween.equipPlan() return Hub.Skins.plan(isHalloween, keepWorn) end
+function Halloween.equipSkins() Hub.Skins.run(isHalloween, keepWorn, "Halloween") end
 -- Banner: the pull loop is the Summer one (src/summer.lua): buy_from_banner(banner, "gems" | "gems10"), success = the currency dropping, 3.4 s between pulls.
 local BANNER, PULL = "Halloween2026", 100
 local function summonBanner()
@@ -53,6 +63,7 @@ local function summonBanner()
             if not taken then log("ERROR banner: a pull of", n, "was not taken") return end
             log("banner: summoned", n, "candies left", candies())
             task.wait(1.5)
+            if cfg.sellSkins.enable then pcall(Halloween.sellSkins) end -- after each pull: a full inventory refuses new items
             local rest = sent + 3.4 - os.clock()
             if rest > 0 then task.wait(rest) end
         end
@@ -181,6 +192,8 @@ if LOBBY then
     task.spawn(function()
         while alive() do
             if ready() then
+                if cfg.equip.enable then local ok, err = pcall(Halloween.equipSkins) if not ok then log("ERROR equip skins", err) end end
+                if cfg.sellSkins.enable then local ok, err = pcall(Halloween.sellSkins) if not ok then log("ERROR sell skins", err) end end
                 for _, n in { "candy", "banner", "shop", "challenge" } do
                     local j = jobs[n]
                     if j.enabled() then
@@ -205,6 +218,27 @@ if T then
     local b = T:AddLeftGroupbox("Halloween Banner", "ghost")
     b:AddToggle("HalloweenBanner", { Text = "Auto Summon Halloween Banner", Tooltip = "Summons the Halloween banner (100 Candies a pull, x10 while the candies allow, then singles).", Default = cfg.banner.enable, Callback = section(cfg.banner, "enable") })
     b:AddSlider("HalloweenBannerKeep", { Text = "Keep Candies", Tooltip = "The banner leaves this many Candies untouched.", Default = cfg.banner.keep, Min = 0, Max = 20000, Rounding = 0, Callback = section(cfg.banner, "keep") })
+
+    b:AddToggle("HalloweenSellSkins", { Text = "Auto Sell Skins (DELETES them)", Tooltip = "Permanently deletes this event's skins of the rarities below (the game has no sell for skins). One copy of every skin always stays.", Default = cfg.sellSkins.enable, Callback = section(cfg.sellSkins, "enable") })
+    b:AddDropdown("HalloweenSellRarity", { Text = "Select Auto Sell Rarity (Skins)", Tooltip = "Rare is Sakura's, Epic Bulma's and Speedwagon's, Legendary Usopp's, Albedo's, Sasuke's and Elyssia's, Mythic Megumin's and Rukia's.", Values = { "Rare", "Epic", "Legendary", "Mythic" }, Multi = true, Default = Core.keys(cfg.sellSkins.rarity), Callback = function(v)
+        cfg.sellSkins.rarity = {}
+        for k, on in v do if on then cfg.sellSkins.rarity[k] = true end end
+        Core.save_config()
+    end })
+
+    -- Same parts as the Summer tab's Summer Skins box.
+    local sk = T:AddLeftGroupbox("Halloween Skins", "shirt")
+    if not LOBBY then sk:AddLabel("Works in the lobby only.", true) end
+    sk:AddToggle("HalloweenEquip", { Text = "Auto Equip Halloween Skins", Tooltip = "Puts each owned Halloween skin on the best copy of its unit (evolved first, then traits, then xp). Hotbar units are taken off and put back in the same slot.", Default = cfg.equip.enable, Callback = section(cfg.equip, "enable") })
+    sk:AddToggle("HalloweenEquipAll", { Text = "Include older Halloween skins", Tooltip = "Off: only this event's skins. On: every owned *_halloween skin too.", Default = cfg.equip.all, Callback = section(cfg.equip, "all") })
+    sk:AddButton({ Text = "Show Plan", Tooltip = "Lists which skin would go on which unit. Changes nothing.", Func = function()
+        if not ready() then return Hub.UI.Library:Notify("Needs the lobby: your profile is not readable here", 5) end
+        local ok, plan = pcall(Halloween.equipPlan)
+        if not ok then return log("ERROR equip plan", plan) end
+        for _, s in plan do log("skins plan:", s.skin, "->", s.unitId, s.wearing and ("(replaces " .. s.wearing .. ")") or "") end
+        Hub.UI.Library:Notify(#plan == 0 and "Nothing to equip" or (#plan .. " skins to equip, the list is in the log"), 5)
+    end })
+    sk:AddButton({ Text = "Equip Halloween Skins", Tooltip = "Equips them once now.", Func = function() task.spawn(Halloween.equipSkins) end })
 
     local cs = T:AddLeftGroupbox("Candy Shop", "candy")
     cs:AddToggle("HalloweenCandy", { Text = "Auto Buy Candy Shop", Tooltip = "Buys the selected 3,500-Candy items (one each) before the banner summon.", Default = cfg.candy.enable, Callback = section(cfg.candy, "enable") })

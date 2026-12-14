@@ -1118,7 +1118,26 @@ local function rank(slot, h, placed, center, around, boost, picked)
     -- Soaring enemies only take damage from units standing on a hill (game text, and `_on_hill` in its targeting code): a hybrid unit that attacks takes a hill
     -- spot whenever one is a candidate (ground spots stay as the fallback, and the buffer reach filter below does not drop hill spots).
     local hillFirst = not picked and cfg.hybrid_hill and def.hybrid_placement and not def.hill_unit and roleOf(def) ~= "buffer" and roleOf(def) ~= "farm"
-    if #anchors > 0 and #out > 0 and not hasCopy and not picked then -- a picked spot is the user's choice, not filtered -- later copies follow their first copy (it was placed inside the reach)
+    -- Stadium buffers (user, 2026-12-13): a spot in range of every buffer standing (each other's range: the shorter one decides) first, then the
+    -- most damage units in range, even if some are left out. Copies too.
+    if stad() and isBuf and #out > 0 and not picked then
+        local bufs, atk = {}, {}
+        for _, pl in placed do
+            if pl.buffer then table.insert(bufs, { pos = pl.pos, reach = math.min(R0, pl.range) * 0.95 })
+            elseif pl.attacks then table.insert(atk, pl.pos) end
+        end
+        if #bufs + #atk > 0 then
+            local function d(c, p) return (Vector3.new(c.pos.X - p.X, 0, c.pos.Z - p.Z)).Magnitude end
+            -- a score, not a filter: when the best spot is taken or blocked, the next best one is tried
+            for _, c in out do
+                local all = true
+                for _, b in bufs do if d(c, b.pos) > b.reach then all = false break end end
+                local n = 0
+                for _, p in atk do if d(c, p) <= R0 * 0.95 then n += 1 end end
+                c.score += (all and 1e9 or 0) + n * 1e7
+            end
+        end
+    elseif #anchors > 0 and #out > 0 and not hasCopy and not picked then -- a picked spot is the user's choice, not filtered -- later copies follow their first copy (it was placed inside the reach)
         local best = 0
         for _, c in out do
             local n = 0
@@ -1350,7 +1369,7 @@ end
 local copyNo = 0 -- Stadium: copies of this unit already standing (set by place / planSpots before centerFor): copy k takes entry n + k, so copies spread over the entries
 -- Stadium: everything near the base. One group per entry (units take the entries in turn, in place order), a unique unit between the groups, farm units on
 -- the side of the base away from every entry. Anchors sit `ring` studs from the base; the usual packing runs around them.
-local function arenaCenter(slot, h)
+local function arenaCenter(slot, h, placed)
     local a = workspace:FindFirstChild("_arena")
     local base = a and a:GetAttribute("_base_centre")
     if typeof(base) ~= "Vector3" then return nil end
@@ -1364,6 +1383,21 @@ local function arenaCenter(slot, h)
         local d1 = (flat(anchors[1]) - flat(base)).Unit
         local dir = sum.Magnitude > 0.3 and -sum.Unit or Vector3.new(-d1.Z, 0, d1.X)
         return Vector3.new(base.X + dir.X * (ring + 3), base.Y, base.Z + dir.Z * (ring + 3))
+    end
+    -- Buffers (user, 2026-12-13): next to the buffers standing (they must be in each other's range), else where the most damage units
+    -- stand within the buffer's range; rank() then picks the exact spot. Nothing standing yet = an entry, as below.
+    if roleOf(h.def) == "buffer" and placed then
+        local R = plannedRange(slot, h) * 0.95
+        local best, bestN
+        for _, pl in placed do if pl.buffer then return pl.pos end end
+        for _, pl in placed do
+            if pl.attacks then
+                local n = 0
+                for _, q in placed do if q.attacks and not q.buffer and (flat(q.pos) - flat(pl.pos)).Magnitude <= R then n += 1 end end
+                if not bestN or n > bestN then best, bestN = pl.pos, n end
+            end
+        end
+        if best then return best end
     end
     if placementCap(h) == 1 and #anchors > 1 then
         local sum = Vector3.zero
@@ -1379,9 +1413,9 @@ local function arenaCenter(slot, h)
     return anchors[(n + copyNo) % #anchors + 1]
 end
 
-local function centerFor(slot, h)
+local function centerFor(slot, h, placed)
     if stad() then
-        local ok, c = pcall(arenaCenter, slot, h)
+        local ok, c = pcall(arenaCenter, slot, h, placed)
         if ok and c then return c, false end
     end
     local picked = h and pickedSpot(h)
@@ -1415,9 +1449,9 @@ local BOOSTS = { 1, 2, 4, 100 }
 local function place(slot, h, units, live)
     copyNo = 0
     for _, u in units do if isCopy(u, h) then copyNo += 1 end end
-    local center, around, picked = centerFor(slot, h) -- picked: every copy of the unit packs around its Map Picker spot
-    if not center then return false, "no position" end
     local placed = placedList(units)
+    local center, around, picked = centerFor(slot, h, placed) -- picked: every copy of the unit packs around its Map Picker spot
+    if not center then return false, "no position" end
     local list, checked, tries = {}, 0, 0
     for _, boost in BOOSTS do -- wider search when nothing in the pass before passed the hitbox check
     list = rank(slot, h, placed, center, around, boost, picked)
@@ -1846,9 +1880,9 @@ local function planSpots(units)
         local cap = lim > 0 and math.min(lim, placementCap(e.h)) or placementCap(e.h)
         for k = (count[e.h.uuid] or 0) + 1, cap do
             copyNo = k - 1
-            local center, around, picked = centerFor(e.slot, e.h)
-            if not center then break end
             local pl = placedList(units, virtual)
+            local center, around, picked = centerFor(e.slot, e.h, pl)
+            if not center then break end
             local found
             for _, boost in BOOSTS do
                 local ranked = rank(e.slot, e.h, pl, center, around, boost, picked)
