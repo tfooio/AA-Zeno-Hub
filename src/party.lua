@@ -92,9 +92,10 @@ local function missing() -- listed players in this server that are not in my par
     return out
 end
 local invitedAt = {}
-local function invite()
-    for _, p in missing() do
-        if os.clock() - (invitedAt[p] or -99) > 20 then
+local function invite(list) -- list: players to have in my party (default: the Party Player names here)
+    local id = partyId(LP)
+    for _, p in list or missing() do
+        if (not id or partyId(p) ~= id) and os.clock() - (invitedAt[p] or -99) > 20 then
             invitedAt[p] = os.clock()
             Core.log("party: invite", p.Name, tostring(Game.invoke("party_invite", p)))
         end
@@ -133,11 +134,11 @@ function Party.prepare()
 end
 
 -- Member side: accept an invite that comes from a listed player.
-local function acceptInvites()
+local function acceptInvites(list) -- list: players whose invite is accepted (default: the Party Player names here)
     local ok, ui = pcall(function() return Game.loader().load_client_service(script, "GUIService").party_ui end)
     if not (ok and ui and ui.incoming_invites) then return end
     local ok_to = {}
-    for _, p in listed() do ok_to[p] = true end
+    for _, p in list or listed() do ok_to[p] = true end
     for p in ui.incoming_invites do
         if ok_to[p] then
             Core.log("party: accepting the invite of", p.Name)
@@ -146,6 +147,9 @@ local function acceptInvites()
         end
     end
 end
+
+-- Group Survival (src/stadium.lua) uses the same invite / accept with its own name list.
+Party.invite, Party.accept, Party.id = invite, acceptInvites, partyId
 
 -- Called by the joiner after it picked a level and before request_start_game: with Host Mode on, wait until every
 -- listed player in the server is on the pad (or Host Wait runs out, always before the pad's own timer), then go.

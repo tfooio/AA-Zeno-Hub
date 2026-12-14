@@ -9,7 +9,7 @@ local env = getgenv()
 
 local cfg = Core.config.stadium or {}
 Core.config.stadium = cfg
-for k, v in { on = false, mode = "Climb", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0, defenses = true, upgrade_one = false, boosts = false, walls = true, moves = true, funnel = true, hordeWave = 0, hordeThen = "No", buyWalls = false, buyMax = 20000 } do
+for k, v in { on = false, mode = "Climb", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0, defenses = true, upgrade_one = false, boosts = false, walls = true, moves = true, funnel = true, hordeWave = 0, hordeThen = "No", buyWalls = false, buyMax = 20000, group = "", lastHosted = 0 } do
     if cfg[k] == nil then cfg[k] = v end
 end
 
@@ -380,8 +380,141 @@ local function joinSurvival()
     log("survival: no lobby for 2 min, arena_lobby_switch", ok3, err)
 end
 
+-- Group Survival (user, 2026-12-14): the same name list on every account, in the same order. Seen live with 3 accounts: a game party (party_invite)
+-- goes along into arena_lobby_enter(1, true) (the lowest lobby, private, only the party) and onto the host's Survival pad (open_arena_portal) at once.
+-- One host at a time without talking to each other (an account only sees its own Host Keys): the n-th name here hosts after (n-1) x 60 s with no group
+-- pad open, so the first one with keys always wins; an account that hosted in the last 30 min hosts at once, one with no keys never. Back in the lobby
+-- the group regroups: missing names are waited for 90 s, then everyone goes to the main lobby and the others teleport to the first name's server
+-- (Players:GetFriendsOnline, a public server); after 5 min the ones here go without them.
+local Players = game:GetService("Players")
+local function groupNames()
+    local t = {}
+    for tok in tostring(cfg.group):gmatch("[^,;%s]+") do table.insert(t, tok:lower()) end
+    return t
+end
+local function playerNamed(n)
+    for _, p in Players:GetPlayers() do if p.Name:lower() == n or p.DisplayName:lower() == n then return p end end
+end
+local groupSince, leftAt, startWait, joinTry = nil, 0, nil, 0
+local function groupPad(set)
+    local f = workspace:FindFirstChild("_PORTALS") and workspace._PORTALS:FindFirstChild("Lobbies")
+    for _, pad in f and f:GetChildren() or {} do
+        local owner = pad:FindFirstChild("Owner")
+        if owner and owner.Value and set[owner.Value] then return pad, owner.Value end
+    end
+end
+local function onPad(pad)
+    local m = {}
+    local f = pad:FindFirstChild("Players")
+    for _, v in f and f:GetChildren() or {} do if v:IsA("ObjectValue") and v.Value then m[v.Value] = true end end
+    return m
+end
+-- the first listed name that is in this game (Roblox friends online, or here): the one the others regroup with
+local function regroupWith(names)
+    local ok, online = pcall(function() return LP:GetFriendsOnline(200) end)
+    for _, n in names do
+        if n == LP.Name:lower() then return nil end
+        for _, f in ok and online or {} do
+            if tostring(f.UserName):lower() == n and f.PlaceId and f.GameId then return f end
+        end
+    end
+end
+local function groupStep()
+    local names = groupNames()
+    local here, set, me, absent = {}, {}, nil, {}
+    for _, n in names do
+        local p = playerNamed(n)
+        if p then table.insert(here, p) set[p] = true if p == LP then me = #here end else table.insert(absent, n) end
+    end
+    if #names < 2 then say("Group Survival: type the group's names") return end
+    if not me then say("Group Survival: your name is not in the group list") return end
+    groupSince = groupSince or os.clock()
+    local waited = os.clock() - groupSince
+    local others = {}
+    for _, p in here do if p ~= LP then table.insert(others, p) end end
+    if Hub.Party then
+        if me == 1 then Hub.Party.invite(others) end
+        if not Hub.Party.id(LP) or #others > 0 then Hub.Party.accept(others) end
+    end
+    local arena = Game.loader().IsArenaLobby
+    -- regroup: someone is missing
+    if #absent > 0 and waited < 300 then
+        if waited < 90 then say(("waiting for %s (%d s)"):format(table.concat(absent, ", "), math.floor(90 - waited))) return end
+        if arena then
+            if os.clock() - leftAt > 30 then leftAt = os.clock() say("not everyone is here: going to the main lobby to regroup") log("group: regroup, arena_lobby_leave", pcall(Game.invoke, "arena_lobby_leave", "hub")) end
+            return
+        end
+        local f = regroupWith(names)
+        if f and f.PlaceId == game.PlaceId and f.GameId ~= game.JobId and os.clock() - leftAt > 30 then
+            leftAt = os.clock()
+            say("joining " .. f.UserName .. "'s server")
+            Core.save_config()
+            log("group: teleport to", f.UserName, pcall(function() game:GetService("TeleportService"):TeleportToPlaceInstance(f.PlaceId, f.GameId, LP) end))
+            return
+        end
+        say(("waiting for %s to regroup (%d s)"):format(table.concat(absent, ", "), math.floor(300 - waited)))
+        return
+    end
+    -- the party is not complete yet: give the invites a moment
+    if Hub.Party and #others > 0 then
+        local pid, whole = Hub.Party.id(LP), true
+        for _, p in others do if not pid or Hub.Party.id(p) ~= pid then whole = false end end
+        if not whole and waited < 60 then say("forming the party") return end
+    end
+    if not arena then
+        -- the first name here takes the party to the lowest Stadium lobby (private: only the party); the next one if that does not happen
+        if me == 1 or waited > 60 * me then
+            say("taking the group to the Stadium lobby")
+            log("group: arena_lobby_enter", pcall(Game.invoke, "arena_lobby_enter", 1, true))
+        else
+            say("waiting for " .. here[1].Name .. " to take the group to the Stadium")
+        end
+        return
+    end
+    local pad, owner = groupPad(set)
+    if pad and owner == LP then
+        local m, all = onPad(pad), true
+        for _, p in here do if not m[p] then all = false end end
+        startWait = startWait or os.clock()
+        if all or os.clock() - startWait > 45 then
+            say("starting Survival with " .. #here .. " players")
+            cfg.lastHosted = os.time()
+            Core.save_config()
+            log("group: start", #here, "players", pcall(Game.invoke, "request_start_game", pad.Name))
+        else
+            say("hosting: waiting for the group on the pad")
+        end
+        return
+    end
+    startWait = nil
+    if pad then
+        -- someone else hosts; the party pulls us onto the pad, a direct join if not
+        if not onPad(pad)[LP] and os.clock() - joinTry > 10 then
+            joinTry = os.clock()
+            local ok, list = pcall(Game.invoke, "get_survival_lobbies")
+            for _, l in ok and type(list) == "table" and list or {} do
+                if type(l) == "table" and (l.host == owner.UserId or tostring(l.host_name) == owner.Name) then
+                    log("group: join the lobby of", owner.Name, pcall(Game.invoke, "request_join_lobby", l.id))
+                end
+            end
+        end
+        say("on " .. owner.Name .. "'s Survival lobby")
+        return
+    end
+    local pd = Game.profile()
+    local core = Game.loader().load_core_service(script, "HeavensArenaCore")
+    local keys = pd and core.survival_keys_left(pd._heavens_arena, workspace:GetServerTimeNow()) or 0
+    if keys <= 0 then say("no Host Keys: waiting for the next host") return end
+    local delay = (os.time() - (cfg.lastHosted or 0) < 1800) and 0 or 60 * (me - 1)
+    if waited < delay then say(("waiting for a group lobby, hosting in %d s"):format(math.floor(delay - waited))) return end
+    say(("hosting Survival for the group (%d Host Keys left)"):format(keys))
+    log("group: open survival", keys, "keys", pcall(Game.invoke, "open_arena_portal", { difficulty = "Hard", mode = "survival" }))
+end
+function Stadium.group() return cfg.mode == "Group Survival" end
+
 local busyUntil = 0
 local function enter()
+    if Stadium.group() then return groupStep() end
     if not Game.loader().IsArenaLobby then
         say("going to the Stadium lobby")
         local ok, err = pcall(Game.invoke, "arena_lobby_enter", lobbyFloor(), not survivalJoin())
@@ -449,7 +582,7 @@ function Stadium.join()
         if not ok then log("ERROR saved boosts", err) end
     end
     if os.clock() > busyUntil then
-        busyUntil = os.clock() + (survivalJoin() and Game.loader().IsArenaLobby and 10 or 25) -- a teleport takes a few seconds; a refused call is retried after this
+        busyUntil = os.clock() + (Stadium.group() and 2 or survivalJoin() and Game.loader().IsArenaLobby and 10 or 25) -- a teleport takes a few seconds; a refused call is retried after this
         local ok, err = pcall(enter)
         if not ok then log("ERROR enter", err) end
     end
@@ -484,7 +617,7 @@ if T then
     local function set(key) return function(v) cfg[key] = v Core.save_config() end end
     local g = T:AddLeftGroupbox("Stadium Auto Play", "castle")
     g:AddToggle("StadiumOn", { Text = "Auto Play", Tooltip = "In the lobby it enters the mode below. In a Stadium match it places and upgrades your units around the enemy paths, starts the match, skips waves and replays. Only works in Heaven's Stadium.", Default = cfg.on, Callback = set("on") })
-    g:AddDropdown("StadiumMode", { Text = "Mode", Tooltip = "Fight replays a floor you cleared and loses no HP. Climb plays your next floor: a win moves you up, a loss costs HP and a floor. Host Survival starts a Survival run alone (1 Host Key each). Join Survival joins other players' Survival lobbies (free, never spends a Host Key).", Values = { "Fight", "Climb", "Host Survival", "Join Survival" }, Default = cfg.mode, Callback = set("mode") })
+    g:AddDropdown("StadiumMode", { Text = "Mode", Tooltip = "Fight replays a floor you cleared and loses no HP. Climb plays your next floor: a win moves you up, a loss costs HP and a floor. Host Survival starts a Survival run alone (1 Host Key each). Join Survival joins other players' Survival lobbies (free, never spends a Host Key). Group Survival plays Survival with the Group names below, one host at a time.", Values = { "Fight", "Climb", "Host Survival", "Join Survival", "Group Survival" }, Default = cfg.mode, Callback = set("mode") })
     g:AddToggle("StadiumHighest", { Text = "Highest Floor", Tooltip = "Fight: your best cleared floor. Climb: your next floor. Off uses the floor below.", Default = cfg.highest, Callback = set("highest") })
     g:AddSlider("StadiumFloor", { Text = "Floor", Default = cfg.floor, Min = 1, Max = 200, Rounding = 0, Callback = set("floor") })
     g:AddToggle("StadiumPlan", { Text = "Show Plan", Tooltip = "Draws where Auto Play would put your units around the enemy paths. Places nothing.", Default = false, Callback = function(v)
@@ -492,6 +625,7 @@ if T then
         if Hub.AutoPlay and Hub.AutoPlay.showPlan then pcall(Hub.AutoPlay.showPlan, v) end
     end })
     g:AddToggle("StadiumDefenses", { Text = "Auto Place Defenses", Tooltip = "Places your Defenses: mines and the Crusader Decoy on the enemy path at each entry, cannons a little behind them facing the enemies.", Default = cfg.defenses, Callback = set("defenses") })
+    g:AddInput("StadiumGroup", { Text = "Group", Tooltip = "Group Survival: every account types the same names, in the same order. The first one with Host Keys hosts.", Default = cfg.group, Placeholder = "name1, name2, name3", Finished = true, Callback = function(v) cfg.group = (v or ""):match("^%s*(.-)%s*$") Core.save_config() end })
     g:AddToggle("StadiumFunnel", { Text = "Auto Walls (Funnel)", Tooltip = "Survival only: places your walls so the enemies come into the base through as few gaps as possible, on longer paths, and your units group at that gap. Planned again when new doors open.", Default = cfg.funnel, Callback = set("funnel") })
     g:AddToggle("StadiumWalls", { Text = "Replace Broken Walls", Tooltip = "Survival only: puts a wall back where one was destroyed, while you have walls left.", Default = cfg.walls, Callback = set("walls") })
     g:AddToggle("StadiumMoves", { Text = "Use Moves", Tooltip = "Moves a unit only when no enemy path is in its range any more (a wall or door changed the paths), to the entry with the fewest of your units.", Default = cfg.moves, Callback = set("moves") })
