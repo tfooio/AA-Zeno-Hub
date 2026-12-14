@@ -393,7 +393,8 @@ local function groupNames()
     return t
 end
 local function playerNamed(n)
-    for _, p in Players:GetPlayers() do if p.Name:lower() == n or p.DisplayName:lower() == n then return p end end
+    -- usernames only: display names are not unique, a stranger could take one and be invited or accepted
+    for _, p in Players:GetPlayers() do if p.Name:lower() == n then return p end end
 end
 local groupSince, leftAt, startWait, joinTry = nil, 0, nil, 0
 local function groupPad(set)
