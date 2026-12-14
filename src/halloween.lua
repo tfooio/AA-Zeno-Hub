@@ -258,7 +258,9 @@ if T then
     end
     cs:AddSlider("HalloweenCandyKeep", { Text = "Keep Candies", Tooltip = "The candy shop leaves this many Candies untouched.", Default = cfg.candy.keep, Min = 0, Max = 20000, Rounding = 0, Callback = section(cfg.candy, "keep") })
 
-    local s = T:AddRightGroupbox("Stadium Shop", "shopping-bag")
+    -- Stadium parts live on the Stadium tab (user, 2026-12-14); the code stays here, the option ids are unchanged so saved choices carry over.
+    local ST = Hub.UI.Tabs.Stadium or T
+    local s = ST:AddRightGroupbox("Stadium Shop", "shopping-bag")
     s:AddToggle("HalloweenShop", { Text = "Auto Buy Stadium Shop", Tooltip = "Spends your Arena Tickets in the Stadium shop on the selected items, top of the Buy Order first.", Default = cfg.shop.enable, Callback = section(cfg.shop, "enable") })
     s:AddSlider("HalloweenShopKeep", { Text = "Keep Tickets", Tooltip = "Leaves this many Arena Tickets unspent.", Default = cfg.shop.keep, Min = 0, Max = 50000, Rounding = 0, Callback = section(cfg.shop, "keep") })
     local shopLabels, shopId, shopDef = {}, {}, {}
@@ -272,7 +274,7 @@ if T then
         for l, id in shopId do cfg.shop.items[id] = v[l] == true end
         Core.save_config()
     end })
-    local o = T:AddRightGroupbox("Stadium Shop Buy Order", "list-ordered")
+    local o = ST:AddRightGroupbox("Stadium Shop Buy Order", "list-ordered")
     o:AddLabel("Top is bought first. Type a number or use the arrows to reorder.", true)
     if Hub.UIKit then
         local ICON = { arena_max_health = "heart", arena_stretchy_band = "move-horizontal", arena_mine = "bomb", arena_barricade = "shield", arena_air_cannon = "wind",
@@ -294,7 +296,7 @@ if T then
         })
     end
 
-    local c = T:AddLeftGroupbox("NPC Challenges", "swords")
+    local c = ST:AddLeftGroupbox("NPC Challenges", "swords")
     c:AddToggle("HalloweenChallenge", { Text = "Auto NPC Challenges", Tooltip = "Accepts the Stadium NPC quests you have unlocked (Pink Gunner, ...), plays their challenge and claims the reward. Turn on Stadium Auto Play too, it plays the match.", Default = cfg.challenge.enable, Callback = section(cfg.challenge, "enable") })
     local clabels, cby = {}, {}
     for _, ch in CHALLENGES do

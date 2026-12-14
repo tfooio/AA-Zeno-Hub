@@ -9,7 +9,7 @@ local env = getgenv()
 
 local cfg = Core.config.stadium or {}
 Core.config.stadium = cfg
-for k, v in { on = false, mode = "Climb", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0, defenses = true, upgrade_one = false, boosts = false, walls = true, moves = true, funnel = true, hordeWave = 0, hordeThen = "No", buyWalls = false, buyMax = 20000, group = "", lastHosted = 0 } do
+for k, v in { on = false, mode = "Climb", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0, defenses = true, upgrade_one = false, boosts = false, walls = true, moves = true, funnel = true, hordeWave = 0, hordeThen = "No", buyWalls = false, buyMax = 20000, group = "", lastHosted = 0, regroupAt = 0 } do
     if cfg[k] == nil then cfg[k] = v end
 end
 
@@ -221,6 +221,13 @@ local function replaceWalls()
             -- the game's own check first (a map wall trimmed against cover cannot be rebuilt full length: "along_cover")
             local can = PC.arena_wall_spot_ok(w.along, w.gx, w.gz) or PC.arena_wall_repair_target(w.along, w.gx, w.gz) ~= nil
             if not can then continue end
+            -- other players may have walled since: never close the last way in (the same check as the funnel)
+            local base = a:GetAttribute("_base_centre")
+            if typeof(base) == "Vector3" then
+                local live = Funnel.map({ _cover = a:GetAttribute("_cover"), _walls = a:GetAttribute("_walls"), _open_doors = a:GetAttribute("_open_doors"), base = { base.X, base.Z } })
+                Funnel.add(live, Funnel.wallRect(live, w.along, w.gx, w.gz), 1)
+                if Funnel.evaluate(live).unreachable > 0 then continue end
+            end
             local ok, placed, left = pcall(Game.invoke, "request_place_arena_wall", w.along, w.gx, w.gz)
             log("wall", w.along, w.gx, w.gz, ok and (tostring(placed) .. " left " .. tostring(left)) or ("ERROR " .. tostring(placed)))
             if ok and type(left) == "number" and left <= 0 and not cfg.buyWalls then wallsOut = true log("walls: none left") return end
@@ -232,6 +239,7 @@ end
 -- paths; Auto Play then groups the units at that entry by itself (its entries come from _routes). Planned at the start and again when new doors open,
 -- with the walls still in stock (session.defense_units.arena_wall: count / wall_cap / wall_used, read live).
 local funnelDoors, funnelBusy, refused = nil, false, false
+local funnelTurnDoors, funnelTurnAt = nil, 0
 local refusedSpots = {} -- "x,1,5" -> true: refused by the server, not tried again in this arena
 local wasStarted = false
 local function wallStock()
@@ -249,6 +257,13 @@ local function autoWalls()
     if doors == funnelDoors then return end
     local left = wallStock()
     if left <= 0 then funnelDoors = doors return end
+    -- Group Survival: every hub planning at once from the same map closed every entry between them (user, 2026-12-14). They take turns in host
+    -- order (A-Z), 30 s apart, so each plans around the walls already down.
+    local turn = Stadium.groupTurn and Stadium.groupTurn() or 1
+    if turn > 1 then
+        if funnelTurnDoors ~= doors then funnelTurnDoors, funnelTurnAt = doors, os.clock() + 30 * (turn - 1) end
+        if os.clock() < funnelTurnAt then return end
+    end
     funnelBusy = true
     task.spawn(function()
         local ok, err = pcall(function()
@@ -271,11 +286,15 @@ local function autoWalls()
                     end
                 end
             end
-            local n = 0
-            local chosen, first, last = Funnel.plan(m, spots, left, function() n += 1 if n % 4 == 0 then task.wait() end end)
+            -- one path solve per frame: a solve takes ~43 ms in game, 4 per frame dropped the game to ~6 fps while planning (measured 2026-12-14)
+            local chosen, first, last = Funnel.plan(m, spots, left, function() task.wait() end)
             log("funnel", #spots, "spots, entries", first.entries, "->", last.entries, "path", math.floor(first.length), "->", math.floor(last.length), "walls", #chosen, "of", left)
             for _, w in chosen do
                 if not alive() then break end
+                -- the live map right before each wall (other players' walls included): never cut a door off from the base
+                local live = Funnel.map({ _cover = a:GetAttribute("_cover"), _walls = a:GetAttribute("_walls"), _open_doors = a:GetAttribute("_open_doors"), base = { base.X, base.Z } })
+                Funnel.add(live, Funnel.wallRect(live, w.along, w.gx, w.gz), 1)
+                if Funnel.evaluate(live).unreachable > 0 then log("funnel wall", w.along, w.gx, w.gz, "skipped: would close the last way in") continue end
                 local okp, placed, l2 = pcall(Game.invoke, "request_place_arena_wall", w.along, w.gx, w.gz)
                 log("funnel wall", w.along, w.gx, w.gz, okp and (tostring(placed) .. " left " .. tostring(l2)) or ("ERROR " .. tostring(placed)))
                 if not (okp and placed) then refused = true refusedSpots[w.along .. "," .. w.gx .. "," .. w.gz] = true end
@@ -384,8 +403,8 @@ end
 -- goes along into arena_lobby_enter(1, true) (the lowest lobby, private, only the party) and onto the host's Survival pad (open_arena_portal) at once.
 -- One host at a time without talking to each other (an account only sees its own Host Keys): the n-th name here hosts after (n-1) x 60 s with no group
 -- pad open, so the first one with keys always wins; an account that hosted in the last 30 min hosts at once, one with no keys never. Back in the lobby
--- the group regroups: missing names are waited for 90 s, then everyone goes to the main lobby and the others teleport to the first name's server
--- (Players:GetFriendsOnline, a public server); after 5 min the ones here go without them.
+-- the group regroups: everyone goes to the main lobby and the others teleport to the first online name's server (Players:GetFriendsOnline, a public
+-- server). A member gone from a match makes the rest leave (loop below groupStep).
 local Players = game:GetService("Players")
 local function groupNames()
     local t = {}
@@ -412,13 +431,17 @@ local function onPad(pad)
     return m
 end
 -- the first listed name that is in this game (Roblox friends online, or here): the one the others regroup with
-local function regroupWith(names)
-    local ok, online = pcall(function() return LP:GetFriendsOnline(200) end)
+local function friendsOnline() -- lowercased username -> Roblox friends-online entry (PlaceId, GameId = server)
+    local ok, list = pcall(function() return LP:GetFriendsOnline(200) end)
+    local t = {}
+    for _, f in ok and list or {} do if f.UserName then t[tostring(f.UserName):lower()] = f end end
+    return t
+end
+local function regroupWith(names, online)
     for _, n in names do
         if n == LP.Name:lower() then return nil end
-        for _, f in ok and online or {} do
-            if tostring(f.UserName):lower() == n and f.PlaceId and f.GameId then return f end
-        end
+        local f = online[n]
+        if f and f.PlaceId and f.GameId then return f end
     end
 end
 local function groupStep()
@@ -439,14 +462,19 @@ local function groupStep()
         if not Hub.Party.id(LP) or #others > 0 then Hub.Party.accept(others) end
     end
     local arena = Game.loader().IsArenaLobby
-    -- regroup: someone is missing
-    if #absent > 0 and waited < 300 then
-        if waited < 90 then say(("waiting for %s (%d s)"):format(table.concat(absent, ", "), math.floor(90 - waited))) return end
+    -- regroup: someone is missing. Right after a regroup leave (cfg.regroupAt) no waiting; while a missing one is online the group waits up to
+    -- 10 min for them, an offline one 90 s (then the ones here go without them).
+    local online = #absent > 0 and friendsOnline() or {}
+    local anyOnline = false
+    for _, n in absent do if online[n] then anyOnline = true end end
+    if #absent > 0 and waited < (anyOnline and 600 or 90) then
+        local hold = (os.time() - (cfg.regroupAt or 0) < 600) and 0 or 60
+        if waited < hold then say(("waiting for %s (%d s)"):format(table.concat(absent, ", "), math.floor(hold - waited))) return end
         if arena then
             if os.clock() - leftAt > 30 then leftAt = os.clock() say("not everyone is here: going to the main lobby to regroup") log("group: regroup, arena_lobby_leave", pcall(Game.invoke, "arena_lobby_leave", "hub")) end
             return
         end
-        local f = regroupWith(names)
+        local f = regroupWith(names, online)
         if f and f.PlaceId == game.PlaceId and f.GameId ~= game.JobId and os.clock() - leftAt > 30 then
             leftAt = os.clock()
             say("joining " .. f.UserName .. "'s server")
@@ -454,7 +482,7 @@ local function groupStep()
             log("group: teleport to", f.UserName, pcall(function() game:GetService("TeleportService"):TeleportToPlaceInstance(f.PlaceId, f.GameId, LP) end))
             return
         end
-        say(("waiting for %s to regroup (%d s)"):format(table.concat(absent, ", "), math.floor(300 - waited)))
+        say(("waiting for %s to regroup (%d s)"):format(table.concat(absent, ", "), math.floor((anyOnline and 600 or 90) - waited)))
         return
     end
     -- the party is not complete yet: give the invites a moment
@@ -513,6 +541,41 @@ local function groupStep()
     log("group: open survival", keys, "keys", pcall(Game.invoke, "open_arena_portal", { difficulty = "Hard", mode = "survival" }))
 end
 function Stadium.group() return cfg.mode == "Group Survival" end
+-- my place in host order among the group members in this server (1 = first); 1 outside Group Survival
+function Stadium.groupTurn()
+    if not Stadium.group() then return 1 end
+    local i = 0
+    for _, n in groupNames() do
+        if playerNamed(n) then i += 1 end
+        if n == LP.Name:lower() then return math.max(i, 1) end
+    end
+    return 1
+end
+
+-- In a Group Survival match (user, 2026-12-14: "if one of us disconnect, then we all leave"): a group member who was in this match and has been gone
+-- for 60 s makes everyone leave for the lobby, where groupStep regroups them without waiting (cfg.regroupAt).
+task.spawn(function()
+    local seen, goneSince, leaving = {}, {}, 0
+    while alive() do
+        task.wait(5)
+        if Stadium.group() and cfg.on and Stadium.piloting() then
+            for _, n in groupNames() do
+                if playerNamed(n) then
+                    seen[n], goneSince[n] = true, nil
+                elseif seen[n] then
+                    goneSince[n] = goneSince[n] or os.clock()
+                    if os.clock() - goneSince[n] > 60 and os.clock() - leaving > 30 then
+                        leaving = os.clock()
+                        cfg.regroupAt = os.time()
+                        Core.save_config()
+                        say(n .. " left the match: everyone back to the lobby to regroup")
+                        log("group:", n, "gone 60 s, teleport_back_to_lobby", pcall(Game.invoke, "teleport_back_to_lobby"))
+                    end
+                end
+            end
+        end
+    end
+end)
 
 local busyUntil = 0
 local function enter()
@@ -617,16 +680,19 @@ end)
 local T = Hub.UI and Hub.UI.Tabs and Hub.UI.Tabs.Stadium
 if T then
     local function set(key) return function(v) cfg[key] = v Core.save_config() end end
+    -- Organized (user, 2026-12-14): what to play, then match helpers, then Survival walls; settings that do not apply to the mode are hidden.
     local g = T:AddLeftGroupbox("Stadium Auto Play", "castle")
+    local highest, floor, gd, hordeThen, buyMax
+    local function showMode()
+        local surv = tostring(cfg.mode):find("Survival") ~= nil
+        if highest then highest:SetVisible(not surv) end
+        if floor then floor:SetVisible(not surv) end
+        if gd then gd:SetVisible(cfg.mode == "Group Survival") end
+    end
     g:AddToggle("StadiumOn", { Text = "Auto Play", Tooltip = "In the lobby it enters the mode below. In a Stadium match it places and upgrades your units around the enemy paths, starts the match, skips waves and replays. Only works in Heaven's Stadium.", Default = cfg.on, Callback = set("on") })
-    g:AddDropdown("StadiumMode", { Text = "Mode", Tooltip = "Fight replays a floor you cleared and loses no HP. Climb plays your next floor: a win moves you up, a loss costs HP and a floor. Host Survival starts a Survival run alone (1 Host Key each). Join Survival joins other players' Survival lobbies (free, never spends a Host Key). Group Survival plays Survival with the Group names below, one host at a time.", Values = { "Fight", "Climb", "Host Survival", "Join Survival", "Group Survival" }, Default = cfg.mode, Callback = set("mode") })
-    g:AddToggle("StadiumHighest", { Text = "Highest Floor", Tooltip = "Fight: your best cleared floor. Climb: your next floor. Off uses the floor below.", Default = cfg.highest, Callback = set("highest") })
-    g:AddSlider("StadiumFloor", { Text = "Floor", Default = cfg.floor, Min = 1, Max = 200, Rounding = 0, Callback = set("floor") })
-    g:AddToggle("StadiumPlan", { Text = "Show Plan", Tooltip = "Draws where Auto Play would put your units around the enemy paths. Places nothing.", Default = false, Callback = function(v)
-        planOn = v
-        if Hub.AutoPlay and Hub.AutoPlay.showPlan then pcall(Hub.AutoPlay.showPlan, v) end
-    end })
-    g:AddToggle("StadiumDefenses", { Text = "Auto Place Defenses", Tooltip = "Places your Defenses: mines and the Crusader Decoy on the enemy path at each entry, cannons a little behind them facing the enemies.", Default = cfg.defenses, Callback = set("defenses") })
+    g:AddDropdown("StadiumMode", { Text = "Mode", Tooltip = "Fight replays a floor you cleared and loses no HP. Climb plays your next floor: a win moves you up, a loss costs HP and a floor. Host Survival starts a Survival run alone (1 Host Key each). Join Survival joins other players' Survival lobbies (free, never spends a Host Key). Group Survival plays Survival with the Group names below, one host at a time.", Values = { "Fight", "Climb", "Host Survival", "Join Survival", "Group Survival" }, Default = cfg.mode, Callback = function(v) set("mode")(v) showMode() end })
+    highest = g:AddToggle("StadiumHighest", { Text = "Highest Floor", Tooltip = "Fight: your best cleared floor. Climb: your next floor. Off uses the floor below.", Default = cfg.highest, Callback = set("highest") })
+    floor = g:AddSlider("StadiumFloor", { Text = "Floor", Default = cfg.floor, Min = 1, Max = 200, Rounding = 0, Callback = set("floor") })
     -- players in this server plus the ones already picked (a friend may be loading in)
     local function groupValues()
         local t, seen = {}, {}
@@ -637,7 +703,7 @@ if T then
     end
     local picked = {}
     for tok in tostring(cfg.group):gmatch("[^,;%s]+") do table.insert(picked, tok) end
-    local gd = g:AddDropdown("StadiumGroup", { Text = "Group", Tooltip = "Group Survival: tick the players to play with, yourself too. Everyone ticks the same players. The first one A-Z with Host Keys hosts.", Values = groupValues(), Multi = true, Default = picked, Callback = function(v)
+    gd = g:AddDropdown("StadiumGroup", { Text = "Group", Tooltip = "Group Survival: tick the players to play with, yourself too. Everyone ticks the same players. The first one A-Z with Host Keys hosts.", Values = groupValues(), Multi = true, Default = picked, Callback = function(v)
         local t = {}
         for n, on in v do if on then table.insert(t, n) end end
         table.sort(t, function(a, b) return a:lower() < b:lower() end)
@@ -647,15 +713,27 @@ if T then
     local function refresh() task.defer(function() if alive() then pcall(function() gd:SetValues(groupValues()) end) end end) end
     Players.PlayerAdded:Connect(refresh)
     Players.PlayerRemoving:Connect(refresh)
-    g:AddToggle("StadiumFunnel", { Text = "Auto Walls (Funnel)", Tooltip = "Survival only: places your walls so the enemies come into the base through as few gaps as possible, on longer paths, and your units group at that gap. Planned again when new doors open.", Default = cfg.funnel, Callback = set("funnel") })
-    g:AddToggle("StadiumWalls", { Text = "Replace Broken Walls", Tooltip = "Survival only: puts a wall back where one was destroyed, while you have walls left.", Default = cfg.walls, Callback = set("walls") })
-    g:AddToggle("StadiumMoves", { Text = "Use Moves", Tooltip = "Moves a unit only when no enemy path is in its range any more (a wall or door changed the paths), to the entry with the fewest of your units.", Default = cfg.moves, Callback = set("moves") })
-    g:AddToggle("StadiumBuyWalls", { Text = "Buy Walls to Replace", Tooltip = "When your free walls are used up, Replace Broken Walls buys the next wall with match money (the game's price: 2,500, then 1.5 times more each).", Default = cfg.buyWalls, Callback = set("buyWalls") })
-    g:AddSlider("StadiumBuyMax", { Text = "Max Wall Price", Tooltip = "No wall is bought above this price.", Default = cfg.buyMax, Min = 2500, Max = 100000, Rounding = 0, Callback = set("buyMax") })
-    g:AddSlider("StadiumHordeWave", { Text = "Stop Auto Hordes at Wave", Tooltip = "0 = leave the game's Auto Hordes alone. Otherwise Auto Hordes is Yes before this wave and switches to the choice below from it (every run starts on Yes again).", Default = cfg.hordeWave, Min = 0, Max = 100, Rounding = 0, Callback = set("hordeWave") })
-    g:AddDropdown("StadiumHordeThen", { Text = "Then Auto Hordes", Values = { "No", "Ask" }, Default = cfg.hordeThen, Callback = set("hordeThen") })
-    g:AddToggle("StadiumBoosts", { Text = "Use Boosts", Tooltip = "At the results screen: on uses your Candy Buckets and Fortune Teacups (up to the game's limit each), off picks Don't Use. One of the two has to be picked before the next floor.", Default = cfg.boosts, Callback = set("boosts") })
+    g:AddToggle("StadiumPlan", { Text = "Show Plan", Tooltip = "Draws where Auto Play would put your units around the enemy paths. Places nothing.", Default = false, Callback = function(v)
+        planOn = v
+        if Hub.AutoPlay and Hub.AutoPlay.showPlan then pcall(Hub.AutoPlay.showPlan, v) end
+    end })
     label = g:AddLabel("off", true)
+    showMode()
+
+    local m = T:AddLeftGroupbox("In the Match", "swords")
+    m:AddToggle("StadiumDefenses", { Text = "Auto Place Defenses", Tooltip = "Places your Defenses: mines and the Crusader Decoy on the enemy path at each entry, cannons a little behind them facing the enemies.", Default = cfg.defenses, Callback = set("defenses") })
+    m:AddToggle("StadiumMoves", { Text = "Use Moves", Tooltip = "Moves a unit that reaches much less of the enemy path than it would at the busiest entry (after walls or new doors change the paths).", Default = cfg.moves, Callback = set("moves") })
+    m:AddToggle("StadiumBoosts", { Text = "Use Boosts", Tooltip = "At the results screen: on uses your Candy Buckets and Fortune Teacups (up to the game's limit each), off picks Don't Use. One of the two has to be picked before the next floor.", Default = cfg.boosts, Callback = set("boosts") })
+    m:AddSlider("StadiumHordeWave", { Text = "Stop Auto Hordes at Wave", Tooltip = "0 = leave the game's Auto Hordes alone. Otherwise Auto Hordes is Yes before this wave and switches to the choice below from it (every run starts on Yes again).", Default = cfg.hordeWave, Min = 0, Max = 100, Rounding = 0, Callback = function(v) set("hordeWave")(v) if hordeThen then hordeThen:SetVisible(v > 0) end end })
+    hordeThen = m:AddDropdown("StadiumHordeThen", { Text = "Then Auto Hordes", Values = { "No", "Ask" }, Default = cfg.hordeThen, Callback = set("hordeThen") })
+    hordeThen:SetVisible((cfg.hordeWave or 0) > 0)
+
+    local w = T:AddLeftGroupbox("Survival Walls", "brick-wall")
+    w:AddToggle("StadiumFunnel", { Text = "Auto Walls (Funnel)", Tooltip = "Survival only: places your walls so the enemies come into the base through as few gaps as possible, on longer paths, and your units group at that gap. Planned again when new doors open.", Default = cfg.funnel, Callback = set("funnel") })
+    w:AddToggle("StadiumWalls", { Text = "Replace Broken Walls", Tooltip = "Survival only: puts a wall back where one was destroyed, while you have walls left.", Default = cfg.walls, Callback = set("walls") })
+    w:AddToggle("StadiumBuyWalls", { Text = "Buy Walls to Replace", Tooltip = "When your free walls are used up, Replace Broken Walls buys the next wall with match money (the game's price: 2,500, then 1.5 times more each).", Default = cfg.buyWalls, Callback = function(v) set("buyWalls")(v) if buyMax then buyMax:SetVisible(v) end end })
+    buyMax = w:AddSlider("StadiumBuyMax", { Text = "Max Wall Price", Tooltip = "No wall is bought above this price.", Default = cfg.buyMax, Min = 2500, Max = 100000, Rounding = 0, Callback = set("buyMax") })
+    buyMax:SetVisible(cfg.buyWalls)
 
     -- Own copy of Auto Play's unit settings (cfg.unit_stadium in the Auto Play config): used only in Stadium matches, the Auto Play tab keeps its own.
     local AP = Hub.AutoPlay
