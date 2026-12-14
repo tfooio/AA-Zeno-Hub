@@ -380,7 +380,7 @@ local function joinSurvival()
     log("survival: no lobby for 2 min, arena_lobby_switch", ok3, err)
 end
 
--- Group Survival (user, 2026-12-14): the same name list on every account, in the same order. Seen live with 3 accounts: a game party (party_invite)
+-- Group Survival (user, 2026-12-14): the same players ticked on every account; host order is A-Z by username. Seen live with 3 accounts: a game party (party_invite)
 -- goes along into arena_lobby_enter(1, true) (the lowest lobby, private, only the party) and onto the host's Survival pad (open_arena_portal) at once.
 -- One host at a time without talking to each other (an account only sees its own Host Keys): the n-th name here hosts after (n-1) x 60 s with no group
 -- pad open, so the first one with keys always wins; an account that hosted in the last 30 min hosts at once, one with no keys never. Back in the lobby
@@ -390,6 +390,7 @@ local Players = game:GetService("Players")
 local function groupNames()
     local t = {}
     for tok in tostring(cfg.group):gmatch("[^,;%s]+") do table.insert(t, tok:lower()) end
+    table.sort(t) -- A-Z: every account gets the same host order without typing it in the same order
     return t
 end
 local function playerNamed(n)
@@ -626,7 +627,26 @@ if T then
         if Hub.AutoPlay and Hub.AutoPlay.showPlan then pcall(Hub.AutoPlay.showPlan, v) end
     end })
     g:AddToggle("StadiumDefenses", { Text = "Auto Place Defenses", Tooltip = "Places your Defenses: mines and the Crusader Decoy on the enemy path at each entry, cannons a little behind them facing the enemies.", Default = cfg.defenses, Callback = set("defenses") })
-    g:AddInput("StadiumGroup", { Text = "Group", Tooltip = "Group Survival: every account types the same names, in the same order. The first one with Host Keys hosts.", Default = cfg.group, Placeholder = "name1, name2, name3", Finished = true, Callback = function(v) cfg.group = (v or ""):match("^%s*(.-)%s*$") Core.save_config() end })
+    -- players in this server plus the ones already picked (a friend may be loading in)
+    local function groupValues()
+        local t, seen = {}, {}
+        for _, p in Players:GetPlayers() do seen[p.Name] = true table.insert(t, p.Name) end
+        for tok in tostring(cfg.group):gmatch("[^,;%s]+") do if not seen[tok] then seen[tok] = true table.insert(t, tok) end end
+        table.sort(t, function(a, b) return a:lower() < b:lower() end)
+        return t
+    end
+    local picked = {}
+    for tok in tostring(cfg.group):gmatch("[^,;%s]+") do table.insert(picked, tok) end
+    local gd = g:AddDropdown("StadiumGroup", { Text = "Group", Tooltip = "Group Survival: tick the players to play with, yourself too. Everyone ticks the same players. The first one A-Z with Host Keys hosts.", Values = groupValues(), Multi = true, Default = picked, Callback = function(v)
+        local t = {}
+        for n, on in v do if on then table.insert(t, n) end end
+        table.sort(t, function(a, b) return a:lower() < b:lower() end)
+        cfg.group = table.concat(t, ", ")
+        Core.save_config()
+    end })
+    local function refresh() task.defer(function() if alive() then pcall(function() gd:SetValues(groupValues()) end) end end) end
+    Players.PlayerAdded:Connect(refresh)
+    Players.PlayerRemoving:Connect(refresh)
     g:AddToggle("StadiumFunnel", { Text = "Auto Walls (Funnel)", Tooltip = "Survival only: places your walls so the enemies come into the base through as few gaps as possible, on longer paths, and your units group at that gap. Planned again when new doors open.", Default = cfg.funnel, Callback = set("funnel") })
     g:AddToggle("StadiumWalls", { Text = "Replace Broken Walls", Tooltip = "Survival only: puts a wall back where one was destroyed, while you have walls left.", Default = cfg.walls, Callback = set("walls") })
     g:AddToggle("StadiumMoves", { Text = "Use Moves", Tooltip = "Moves a unit only when no enemy path is in its range any more (a wall or door changed the paths), to the entry with the fewest of your units.", Default = cfg.moves, Callback = set("moves") })
