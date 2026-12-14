@@ -423,8 +423,8 @@ function modes.tower()
 end
 
 -- UI name -> mode key; cfg.order is the user's priority (first = tried first).
-local MODES = { World = "world", Legend = "legend", Raid = "raid", ["Infinity Mansion"] = "mansion", Artifact = "artifact", Challenge = "challenge", ["Daily Challenge"] = "daily", Portal = "portal", ["Dungeon Run"] = "dungeon", ["Relic Farm"] = "relics", ["Takedown Farm"] = "takedown", ["Misty Village"] = "misty", ["Misty Tower"] = "tower", ["Summer Hunt"] = "summer" }
-local MODE_NAMES = { "World", "Legend", "Raid", "Artifact", "Infinity Mansion", "Challenge", "Daily Challenge", "Portal", "Dungeon Run", "Relic Farm", "Misty Village", "Misty Tower", "Takedown Farm", "Summer Hunt" }
+local MODES = { World = "world", Legend = "legend", Raid = "raid", ["Infinity Mansion"] = "mansion", Artifact = "artifact", Challenge = "challenge", ["Daily Challenge"] = "daily", Portal = "portal", ["Dungeon Run"] = "dungeon", ["Relic Farm"] = "relics", ["Takedown Farm"] = "takedown", ["Misty Village"] = "misty", ["Misty Tower"] = "tower", ["Summer Hunt"] = "summer", ["Heaven's Stadium"] = "stadium" }
+local MODE_NAMES = { "World", "Legend", "Raid", "Artifact", "Infinity Mansion", "Challenge", "Daily Challenge", "Portal", "Dungeon Run", "Relic Farm", "Misty Village", "Misty Tower", "Takedown Farm", "Summer Hunt", "Heaven's Stadium" }
 -- A mode missing from the saved order (new mode, or a cleared slot) goes to the end, so it still runs.
 -- Summer Hunt (user, 2026-12-07) goes in front of Dungeon Run when it is new: Raid, then the Starfall Hunt, then Dungeon Run.
 for _, n in MODE_NAMES do
@@ -549,6 +549,14 @@ end
 local function try(mode)
     -- Summer Hunt joins itself (team for the weather, matchmaking or pad): src/summer.lua. false = nothing to join now (toggle off, waiting for Starfall), so the next mode runs.
     if mode == "summer" then return Hub.Summer ~= nil and Hub.Summer.join() end
+    -- Heaven's Stadium enters itself too (src/stadium.lua: Fight / Climb / Survival, main lobby -> Stadium lobby); its team loads first.
+    if mode == "stadium" then
+        if not (Hub.Stadium and Hub.Stadium.join and Core.config.stadium and Core.config.stadium.on) then return false end
+        -- Two slots (user, 2026-12-14): Survival (Host / Join) has its own team, Fight and Climb share the other.
+        local surv = tostring(Core.config.stadium.mode):find("Survival") ~= nil
+        equipTeam("stadium", surv and cfg.team.stadium_survival or nil)
+        return Hub.Stadium.join()
+    end
     local ok, plan, why = pcall(modes[mode])
     if not ok then Core.log("ERROR joiner", mode, plan) return false end
     if not plan then return false, why end
@@ -657,14 +665,15 @@ if Hub.mode == "lobby" then
                 -- Party farming, Follow Host: this account joins the host's pad instead of making its own.
                 if Hub.Party and Hub.Party.following() then break end
                 -- Summer Hunt's switch is Auto Summer Hunt in the Summer tab (Core.config.summer), not a Joiner config table.
-                local on = mode == "summer" and Core.config.summer and Core.config.summer.enable or cfg[mode] and cfg[mode].enable
+                -- Heaven's Stadium's switch is Auto Play in the Stadium tab (Core.config.stadium).
+                local on = mode == "summer" and Core.config.summer and Core.config.summer.enable or mode == "stadium" and Core.config.stadium and Core.config.stadium.on or cfg[mode] and cfg[mode].enable
                 if (cyc or on) and (backoff[mode] or 0) < os.clock() then
                     -- An error in a remote or a pad value used to end this loop for the whole lobby visit, with nothing in the hub log.
                     local ok, started, why = xpcall(try, debug.traceback, mode)
                     if not ok then
                         Core.log("ERROR joiner", mode, started)
                         backoff[mode] = os.clock() + 30
-                    elseif started then backoff[mode] = os.clock() + (mode == "summer" and 0 or 60) break end -- the Hunt holds the lower modes itself while its join is in flight
+                    elseif started then backoff[mode] = os.clock() + ((mode == "summer" or mode == "stadium") and 0 or 60) break end -- the Hunt holds the lower modes itself while its join is in flight
                     if cyc and ok then pcall(Hub.Cycle.report, started, why) end
                 end
             end
@@ -684,7 +693,7 @@ if Tabs then
     setting:AddSlider("JoinCooldown", { Text = "Joiner Cooldown (second)", Tooltip = "Wait in the lobby before joining.", Default = cfg.cooldown, Min = 0, Max = 60, Rounding = 0, Callback = set(cfg, "cooldown") })
     setting:AddLabel("Priority: when several joiners are on, the first available one in this order is joined. Use the arrows to move a mode.", true)
     local MODE_ICONS = { World = "globe", Legend = "crown", Raid = "swords", ["Infinity Mansion"] = "castle", Artifact = "gem", Challenge = "trophy", ["Daily Challenge"] = "calendar-check",
-        Portal = "orbit", ["Dungeon Run"] = "skull", ["Relic Farm"] = "gem", ["Takedown Farm"] = "swords", ["Misty Village"] = "moon", ["Misty Tower"] = "tower-control", ["Summer Hunt"] = "sun" }
+        Portal = "orbit", ["Dungeon Run"] = "skull", ["Relic Farm"] = "gem", ["Takedown Farm"] = "swords", ["Misty Village"] = "moon", ["Misty Tower"] = "tower-control", ["Summer Hunt"] = "sun", ["Heaven's Stadium"] = "castle" }
     local items = {}
     for _, n in MODE_NAMES do items[#items + 1] = { key = n, text = n, icon = MODE_ICONS[n] } end
     Hub.UIKit.rankList(Hub.UI.Library, setting, "JoinPriorityList", {
@@ -706,12 +715,17 @@ if Tabs then
         local key = MODES[n]
         local cur = cfg.team[key]
         if key ~= "summer" then -- the Hunt plans its own team for the weather (Summer tab)
-            team:AddDropdown("JoinTeam" .. key, { Text = n .. " Team", Values = teamValues, Default = cur and teamValues[tonumber(cur) + 1] or "None", Callback = function(v)
+            team:AddDropdown("JoinTeam" .. key, { Text = key == "stadium" and "Stadium Fight / Climb Team" or (n .. " Team"), Values = teamValues, Default = cur and teamValues[tonumber(cur) + 1] or "None", Callback = function(v)
                 cfg.team[key] = v and v ~= "None" and v:match("%d+") or nil
                 Core.save_config()
             end })
         end
     end
+    local survCur = cfg.team.stadium_survival
+    team:AddDropdown("JoinTeamStadiumSurvival", { Text = "Stadium Survival Team", Tooltip = "Host Survival and Join Survival load this team. None = the Fight / Climb team.", Values = teamValues, Default = survCur and teamValues[tonumber(survCur) + 1] or "None", Callback = function(v)
+        cfg.team.stadium_survival = v and v ~= "None" and v:match("%d+") or nil
+        Core.save_config()
+    end })
     local highCur = cfg.team.portal_high
     team:AddDropdown("JoinTeamPortalHigh", { Text = "Portal Team (High Tier)", Tooltip = "Tiered portals from High Tier Team From up load this team instead of the Portal Team. None = the Portal Team for every tier.", Values = teamValues, Default = highCur and teamValues[tonumber(highCur) + 1] or "None", Callback = function(v)
         cfg.team.portal_high = v and v ~= "None" and v:match("%d+") or nil

@@ -9,7 +9,7 @@ local env = getgenv()
 
 local cfg = Core.config.stadium or {}
 Core.config.stadium = cfg
-for k, v in { on = false, mode = "Climb", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0, defenses = true, upgrade_one = false, boosts = false, walls = true, moves = true } do
+for k, v in { on = false, mode = "Climb", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0, defenses = true, upgrade_one = false, boosts = false, walls = true, moves = true, funnel = true, hordeWave = 0, hordeThen = "No", buyWalls = false, buyMax = 20000 } do
     if cfg[k] == nil then cfg[k] = v end
 end
 
@@ -20,6 +20,7 @@ if cfg.place_custom == nil then
     for _, u in (Core.config.autoplay and Core.config.autoplay.unit_stadium) or {} do if u.order then cfg.place_custom = true end end
 end -- 22 was the first default; 0 now means right alongside the base
 local Stadium = {}
+local Funnel = Hub.require("funnel")
 function Stadium.cfg() return cfg end -- read by src/autoplay.lua
 local function alive() return env.ZenoHub == Hub end
 local function log(...) Core.log("stadium", ...) end
@@ -166,6 +167,19 @@ local function placementCore()
 end
 local function wallKey(m) return m:GetAttribute("_box") end
 function Stadium.wallSpots() return wallSpots end -- for checks from the executor
+-- A wall can go down while free walls are left, or (Buy Walls, user 2026-12-14) when they are gone and the game prices the next one: the same
+-- request_place_arena_wall then takes the price from the match money (wall_price in session.defense_units.arena_wall: 2,500, then x1.5 each;
+-- the game's own panel shows "expensive" when money < price).
+local function canPlaceWall()
+    local s = defenseSession()
+    local w = s and s.defense_units and s.defense_units.arena_wall
+    if not w then return not wallsOut end
+    if (tonumber(w.count) or 0) > 0 then return true end
+    local price = tonumber(w.wall_price)
+    if not (cfg.buyWalls and w.free_wall and price) then return false end
+    local res = LP:FindFirstChild("_stats") and LP._stats:FindFirstChild("resource")
+    return price <= cfg.buyMax and res ~= nil and res.Value >= price
+end
 local function replaceWalls()
     local a = workspace:FindFirstChild("_arena")
     local t = workspace:FindFirstChild("_terrain") and workspace._terrain:FindFirstChild("terrain")
@@ -188,8 +202,20 @@ local function replaceWalls()
             end
         end
     end
-    if wallsOut then return end
+    -- Survival has no wall models: its walls are only the arena's _walls rects (read live 2026-12-14), a broken one drops out of the list.
+    if not next(alive) then
+        for _, r in Funnel.rects(a:GetAttribute("_walls")) do
+            local box = ("%.2f,%.2f,%.2f,%.2f"):format(r[1], r[2], r[3], r[4])
+            alive[box] = true
+            if not wallSpots[box] then
+                local along = math.abs(r[3] - r[1]) >= math.abs(r[4] - r[2]) and "x" or "z"
+                local _, gx, gz = PC.arena_wall_snap(Vector3.new((r[1] + r[3]) / 2, y, (r[2] + r[4]) / 2), along)
+                wallSpots[box] = { along = along, gx = gx, gz = gz }
+            end
+        end
+    end
     for box, w in wallSpots do
+        if not canPlaceWall() then return end
         if not alive[box] and (wallNext[box] or 0) < os.clock() then
             wallNext[box] = os.clock() + 10
             -- the game's own check first (a map wall trimmed against cover cannot be rebuilt full length: "along_cover")
@@ -197,11 +223,98 @@ local function replaceWalls()
             if not can then continue end
             local ok, placed, left = pcall(Game.invoke, "request_place_arena_wall", w.along, w.gx, w.gz)
             log("wall", w.along, w.gx, w.gz, ok and (tostring(placed) .. " left " .. tostring(left)) or ("ERROR " .. tostring(placed)))
-            if ok and type(left) == "number" and left <= 0 then wallsOut = true log("walls: none left") return end
+            if ok and type(left) == "number" and left <= 0 and not cfg.buyWalls then wallsOut = true log("walls: none left") return end
             task.wait(0.5)
         end
     end
 end
+-- Survival wall funnel (user, 2026-12-14): our walls go where the path model (src/funnel.lua) gives the fewest entries into the base, then the longest
+-- paths; Auto Play then groups the units at that entry by itself (its entries come from _routes). Planned at the start and again when new doors open,
+-- with the walls still in stock (session.defense_units.arena_wall: count / wall_cap / wall_used, read live).
+local funnelDoors, funnelBusy, refused = nil, false, false
+local refusedSpots = {} -- "x,1,5" -> true: refused by the server, not tried again in this arena
+local wasStarted = false
+local function wallStock()
+    local s = defenseSession()
+    local w = s and s.defense_units and s.defense_units.arena_wall
+    if not w then return 0 end
+    if tonumber(w.wall_cap) and tonumber(w.wall_used) then return math.max(0, w.wall_cap - w.wall_used) end
+    return tonumber(w.count) or 0
+end
+local function autoWalls()
+    local a = workspace:FindFirstChild("_arena")
+    local PC = placementCore()
+    if funnelBusy or not (a and PC) then return end
+    local doors = a:GetAttribute("_open_doors")
+    if doors == funnelDoors then return end
+    local left = wallStock()
+    if left <= 0 then funnelDoors = doors return end
+    funnelBusy = true
+    task.spawn(function()
+        local ok, err = pcall(function()
+            local base = a:GetAttribute("_base_centre")
+            local m = Funnel.map({ _cover = a:GetAttribute("_cover"), _walls = a:GetAttribute("_walls"), _open_doors = doors, base = { base.X, base.Z } })
+            -- arena_wall_spot_ok does not look at units; the server does ("overlap_unit", seen live): spots within 3 studs of a unit are skipped
+            local units = {}
+            local folder = workspace:FindFirstChild("_UNITS")
+            for _, u in folder and folder:GetChildren() or {} do local p = u:GetPivot().Position table.insert(units, { p.X, p.Z }) end
+            local spots = {}
+            for gx = -6, 6 do
+                for gz = -6, 6 do
+                    for _, along in { "x", "z" } do
+                        local r = Funnel.wallRect(m, along, gx, gz)
+                        local free = true
+                        for _, u in units do
+                            if u[1] > r[1] - 3 and u[1] < r[3] + 3 and u[2] > r[2] - 3 and u[2] < r[4] + 3 then free = false break end
+                        end
+                        if free and not refusedSpots[along .. "," .. gx .. "," .. gz] and PC.arena_wall_spot_ok(along, gx, gz) then table.insert(spots, { along = along, gx = gx, gz = gz }) end
+                    end
+                end
+            end
+            local n = 0
+            local chosen, first, last = Funnel.plan(m, spots, left, function() n += 1 if n % 4 == 0 then task.wait() end end)
+            log("funnel", #spots, "spots, entries", first.entries, "->", last.entries, "path", math.floor(first.length), "->", math.floor(last.length), "walls", #chosen, "of", left)
+            for _, w in chosen do
+                if not alive() then break end
+                local okp, placed, l2 = pcall(Game.invoke, "request_place_arena_wall", w.along, w.gx, w.gz)
+                log("funnel wall", w.along, w.gx, w.gz, okp and (tostring(placed) .. " left " .. tostring(l2)) or ("ERROR " .. tostring(placed)))
+                if not (okp and placed) then refused = true refusedSpots[w.along .. "," .. w.gx .. "," .. w.gz] = true end
+                task.wait(0.6)
+            end
+        end)
+        if not ok then log("ERROR funnel", err) end
+        -- set also after an error, so a failing plan is not retried every 2 s; a refused wall = plan again with what is left (once per refusal)
+        funnelDoors = (refused and ok) and nil or doors
+        refused = false
+        funnelBusy = false
+    end)
+end
+
+-- Auto Hordes (user, 2026-12-14): the game's Yes / Ask / No switch under the health bar is two player settings, _settings.auto_skip_horde and
+-- never_skip_horde, flipped with toggle_setting(name, bool) (n_de210bc98f62 _horde_auto_toggle). Before the chosen wave: Yes; from it: No or Ask.
+local function hordeState()
+    local st = LP:FindFirstChild("_settings")
+    local yes, no = st and st:FindFirstChild("auto_skip_horde"), st and st:FindFirstChild("never_skip_horde")
+    if not (yes and no) then return nil end
+    return (yes.Value and "yes") or (no.Value and "no") or "ask", yes, no
+end
+local function setHorde(want)
+    local cur, yes, no = hordeState()
+    if not cur or cur == want then return end
+    -- same steps as the game's buttons: turn the old one off, the new one on
+    if cur == "yes" and want ~= "yes" then Game.invoke("toggle_setting", "auto_skip_horde", false) yes.Value = false end
+    if cur == "no" and want ~= "no" then Game.invoke("toggle_setting", "never_skip_horde", false) no.Value = false end
+    if want == "yes" then Game.invoke("toggle_setting", "auto_skip_horde", true) yes.Value = true end
+    if want == "no" then Game.invoke("toggle_setting", "never_skip_horde", true) no.Value = true end
+    log("auto hordes", cur, "->", want)
+end
+local function autoHordes()
+    if (cfg.hordeWave or 0) <= 0 then return end
+    local w = workspace:FindFirstChild("_wave_num")
+    local wave = w and w.Value or 0
+    setHorde(wave >= cfg.hordeWave and cfg.hordeThen:lower() or "yes")
+end
+
 local label
 local function say(text) if label then label:SetText(text) end end
 
@@ -276,11 +389,22 @@ local function enter()
         return
     end
     if survivalJoin() then return joinSurvival() end
-    local floor = floorNow()
-    if not floor then say("waiting for the profile") return end
-    local mode = cfg.mode:lower()
-    say(("entering %s floor %d"):format(cfg.mode, floor))
-    local ok, err = pcall(Game.invoke, "open_arena_portal", { difficulty = "Hard", floor = floor, mode = mode })
+    local args
+    if cfg.mode == "Host Survival" then
+        -- Solo Survival (user, 2026-12-14): the game's "Host Lobby (1 Key)", then start at once; the key is spent on start.
+        local pd = Game.profile()
+        local core = Game.loader().load_core_service(script, "HeavensArenaCore")
+        local keys = pd and core.survival_keys_left(pd._heavens_arena, workspace:GetServerTimeNow()) or 0
+        if keys <= 0 then say("no Host Keys left") return end
+        say(("hosting Survival (%d Host Keys left)"):format(keys))
+        args = { difficulty = "Hard", mode = "survival" }
+    else
+        local floor = floorNow()
+        if not floor then say("waiting for the profile") return end
+        say(("entering %s floor %d"):format(cfg.mode, floor))
+        args = { difficulty = "Hard", floor = floor, mode = cfg.mode:lower() }
+    end
+    local ok, err = pcall(Game.invoke, "open_arena_portal", args)
     if not ok then log("ERROR open_arena_portal", err) say("could not open: " .. tostring(err)) return end
     task.wait(1.5)
     local pad = ownPad()
@@ -290,13 +414,53 @@ local function enter()
     end
 end
 
+-- Survival boosts saved during the run (keep_arena_boosts) are offered in the Stadium lobby ("Survival Boosts!", n_b6f7fdf52e02 offer_saved):
+-- get_arena_saved_boost -> { pay, cap, waves, candies }; Use = claim_arena_saved_boosts(buckets, teacups) up to cap, Don't Use = (0, 0). Answered
+-- from Use Boosts before the next entry, once per lobby visit, and the game's window is closed.
+local savedDone = false
+local function settleSavedBoosts()
+    if savedDone then return end
+    savedDone = true
+    local ok, r = pcall(Game.invoke, "get_arena_saved_boost")
+    if not (ok and type(r) == "table" and tonumber(r.pay) and r.pay > 0 and tonumber(r.cap) and r.cap >= 1) then return end
+    local b, t = 0, 0
+    if cfg.boosts then
+        local s = defenseSession()
+        local inv = s and s.inventory
+        if inv then
+            b = math.min(math.floor(r.cap), inv:get_number_of_owned_item("arena_candy_bucket") or 0)
+            t = math.min(math.floor(r.cap), inv:get_number_of_owned_item("arena_fortune_teacup") or 0)
+        end
+    end
+    local ok2, res = pcall(Game.invoke, "claim_arena_saved_boosts", b, t)
+    log("saved survival boosts", b, t, ok2 and (type(res) == "table" and ("used " .. tostring(res.used) .. " teacups " .. tostring(res.teacups) .. " candies " .. tostring(res.candies)) or tostring(res)) or ("ERROR " .. tostring(res)))
+    local w = LP.PlayerGui:FindFirstChild("ArenaBoostWindow", true)
+    if w and w:IsA("GuiObject") then w.Visible = false end
+end
+Stadium.settleSavedBoosts = settleSavedBoosts
+
+-- Entering is a mode of the Joiner tab (user, 2026-12-14): src/joiner.lua calls this in its priority order, after loading the Stadium team.
+-- true = the Stadium has the lobby (entering, or a join in flight), so the modes below it wait; false = off or the Halloween challenge goes first.
+function Stadium.join()
+    if Hub.mode ~= "lobby" or not cfg.on then return false end
+    if Hub.Halloween and Hub.Halloween.wantsChallenge and Hub.Halloween.wantsChallenge() then return false end
+    if Game.loader().IsArenaLobby then
+        local ok, err = pcall(settleSavedBoosts)
+        if not ok then log("ERROR saved boosts", err) end
+    end
+    if os.clock() > busyUntil then
+        busyUntil = os.clock() + (survivalJoin() and Game.loader().IsArenaLobby and 10 or 25) -- a teleport takes a few seconds; a refused call is retried after this
+        local ok, err = pcall(enter)
+        if not ok then log("ERROR enter", err) end
+    end
+    return true
+end
+
 task.spawn(function()
     while alive() do
         task.wait(2)
-        if Hub.mode == "lobby" and cfg.on and os.clock() > busyUntil and not (Hub.Halloween and Hub.Halloween.wantsChallenge and Hub.Halloween.wantsChallenge()) then
-            busyUntil = os.clock() + (survivalJoin() and Game.loader().IsArenaLobby and 10 or 25) -- a teleport takes a few seconds; a refused call is retried after this
-            local ok, err = pcall(enter)
-            if not ok then log("ERROR enter", err) end
+        if Hub.mode == "lobby" and cfg.on then
+            -- the label only: src/joiner.lua does the entering
         elseif Stadium.piloting() then
             say("in a Stadium match: Auto Play is on")
         elseif cfg.on and Hub.mode == "match" then
@@ -320,7 +484,7 @@ if T then
     local function set(key) return function(v) cfg[key] = v Core.save_config() end end
     local g = T:AddLeftGroupbox("Stadium Auto Play", "castle")
     g:AddToggle("StadiumOn", { Text = "Auto Play", Tooltip = "In the lobby it enters the mode below. In a Stadium match it places and upgrades your units around the enemy paths, starts the match, skips waves and replays. Only works in Heaven's Stadium.", Default = cfg.on, Callback = set("on") })
-    g:AddDropdown("StadiumMode", { Text = "Mode", Tooltip = "Fight replays a floor you cleared and loses no HP. Climb plays your next floor: a win moves you up, a loss costs HP and a floor. Join Survival joins other players' Survival lobbies (free, never spends a Host Key).", Values = { "Fight", "Climb", "Join Survival" }, Default = cfg.mode, Callback = set("mode") })
+    g:AddDropdown("StadiumMode", { Text = "Mode", Tooltip = "Fight replays a floor you cleared and loses no HP. Climb plays your next floor: a win moves you up, a loss costs HP and a floor. Host Survival starts a Survival run alone (1 Host Key each). Join Survival joins other players' Survival lobbies (free, never spends a Host Key).", Values = { "Fight", "Climb", "Host Survival", "Join Survival" }, Default = cfg.mode, Callback = set("mode") })
     g:AddToggle("StadiumHighest", { Text = "Highest Floor", Tooltip = "Fight: your best cleared floor. Climb: your next floor. Off uses the floor below.", Default = cfg.highest, Callback = set("highest") })
     g:AddSlider("StadiumFloor", { Text = "Floor", Default = cfg.floor, Min = 1, Max = 200, Rounding = 0, Callback = set("floor") })
     g:AddToggle("StadiumPlan", { Text = "Show Plan", Tooltip = "Draws where Auto Play would put your units around the enemy paths. Places nothing.", Default = false, Callback = function(v)
@@ -328,8 +492,13 @@ if T then
         if Hub.AutoPlay and Hub.AutoPlay.showPlan then pcall(Hub.AutoPlay.showPlan, v) end
     end })
     g:AddToggle("StadiumDefenses", { Text = "Auto Place Defenses", Tooltip = "Places your Defenses: mines and the Crusader Decoy on the enemy path at each entry, cannons a little behind them facing the enemies.", Default = cfg.defenses, Callback = set("defenses") })
+    g:AddToggle("StadiumFunnel", { Text = "Auto Walls (Funnel)", Tooltip = "Survival only: places your walls so the enemies come into the base through as few gaps as possible, on longer paths, and your units group at that gap. Planned again when new doors open.", Default = cfg.funnel, Callback = set("funnel") })
     g:AddToggle("StadiumWalls", { Text = "Replace Broken Walls", Tooltip = "Survival only: puts a wall back where one was destroyed, while you have walls left.", Default = cfg.walls, Callback = set("walls") })
     g:AddToggle("StadiumMoves", { Text = "Use Moves", Tooltip = "Moves a unit only when no enemy path is in its range any more (a wall or door changed the paths), to the entry with the fewest of your units.", Default = cfg.moves, Callback = set("moves") })
+    g:AddToggle("StadiumBuyWalls", { Text = "Buy Walls to Replace", Tooltip = "When your free walls are used up, Replace Broken Walls buys the next wall with match money (the game's price: 2,500, then 1.5 times more each).", Default = cfg.buyWalls, Callback = set("buyWalls") })
+    g:AddSlider("StadiumBuyMax", { Text = "Max Wall Price", Tooltip = "No wall is bought above this price.", Default = cfg.buyMax, Min = 2500, Max = 100000, Rounding = 0, Callback = set("buyMax") })
+    g:AddSlider("StadiumHordeWave", { Text = "Stop Auto Hordes at Wave", Tooltip = "0 = leave the game's Auto Hordes alone. Otherwise Auto Hordes is Yes before this wave and switches to the choice below from it (every run starts on Yes again).", Default = cfg.hordeWave, Min = 0, Max = 100, Rounding = 0, Callback = set("hordeWave") })
+    g:AddDropdown("StadiumHordeThen", { Text = "Then Auto Hordes", Values = { "No", "Ask" }, Default = cfg.hordeThen, Callback = set("hordeThen") })
     g:AddToggle("StadiumBoosts", { Text = "Use Boosts", Tooltip = "At the results screen: on uses your Candy Buckets and Fortune Teacups (up to the game's limit each), off picks Don't Use. One of the two has to be picked before the next floor.", Default = cfg.boosts, Callback = set("boosts") })
     label = g:AddLabel("off", true)
 
@@ -442,7 +611,20 @@ task.spawn(function()
             if not ok then log("ERROR defenses", err) end
         end
         local level = Game.loader().LevelData
-        if cfg.walls and playing and level and level._heavens_arena_mode == "survival" then
+        local survival = level and level._heavens_arena_mode == "survival"
+        -- Before a run starts (also a replay "restarted in place"): forget the last run's walls, or Replace Broken Walls rebuilds them (seen live
+        -- 2026-12-14: an old funnel wall took the new run's last free wall).
+        if not started and wasStarted then wallSpots, wallNext, wallsOut, funnelDoors, refusedSpots = {}, {}, false, nil, {} end
+        wasStarted = started
+        if Stadium.piloting() and not workspace._DATA.GameFinished.Value then
+            local ok, err = pcall(autoHordes)
+            if not ok then log("ERROR auto hordes", err) end
+        end
+        if cfg.funnel and survival and Stadium.piloting() and not workspace._DATA.GameFinished.Value then
+            local ok, err = xpcall(autoWalls, debug.traceback)
+            if not ok then log("ERROR funnel", err) end
+        end
+        if cfg.walls and playing and survival and not funnelBusy then
             local ok, err = xpcall(replaceWalls, debug.traceback)
             if not ok then log("ERROR walls", err) end
         end

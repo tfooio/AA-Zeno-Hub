@@ -1310,9 +1310,11 @@ AutoPlay.entryAnchors = function(ring) -- for checks from the executor
     return typeof(base) == "Vector3" and entryAnchors(a, base, ring or 13) or {}
 end
 
--- Stadium Moves (budget = LocalPlayer attribute _arena_moves, spent by arena_move_unit(unit, cframe), both from the game's client code): a damage unit is moved
--- only when no enemy route is within its range any more (a broken wall or door changed the paths; user rule: never to perfect a spot). It goes to the entry
--- with the fewest of our units, on a free spot along the base circle. One Move per call, a unit at most once every 30 s. Called by src/stadium.lua.
+-- Stadium Moves (budget = LocalPlayer attribute _arena_moves, spent by arena_move_unit(unit, cframe), both from the game's client code). A damage unit is
+-- worth moving when it covers less than 60% of the enemy path it would cover at the best spot on the base circle (user, 2026-12-14: after the Survival
+-- funnel a Muichiro on the far side covered 16 against 80 at the gap; the old rule, "no path in range at all", never fired because every path ends at the
+-- base; with upgraded ranges of 31-37 studs it still reached 44%, so 40% was too low). Buffers stay. Coverage = route steps outside the base circle within the unit's range, weighted by how many routes share each step. The worst unit goes
+-- first, to a free spot by the best angle; one Move per call, a unit at most once every 30 s. Called by src/stadium.lua.
 local movedAt = {}
 AutoPlay.arenaMove = function()
     if not (stad() and hb) then return end
@@ -1322,48 +1324,59 @@ AutoPlay.arenaMove = function()
     if not (a and base) then return end
     local segs = {}
     for seg in tostring(a:GetAttribute("_routes")):gmatch("[^;]+") do
-        local x1, z1, x2, z2 = seg:match("^%s*([%-%d.]+),([%-%d.]+),([%-%d.]+),([%-%d.]+)")
-        if x1 then table.insert(segs, Vector3.new((tonumber(x1) + tonumber(x2)) / 2, 0, (tonumber(z1) + tonumber(z2)) / 2)) end
+        local x1, z1, x2, z2, n = seg:match("^%s*([%-%d.]+),([%-%d.]+),([%-%d.]+),([%-%d.]+),?([%-%d.]*)")
+        if x1 then
+            local x, z = (tonumber(x1) + tonumber(x2)) / 2, (tonumber(z1) + tonumber(z2)) / 2
+            if (x - base.X) ^ 2 + (z - base.Z) ^ 2 >= ring * ring then table.insert(segs, { x, z, tonumber(n) or 1 }) end
+        end
     end
     if #segs == 0 then return end
-    local anchors = entryAnchors(a, base, ring)
-    if #anchors == 0 then return end
+    local function cover(x, z, r)
+        local c = 0
+        for _, g in segs do if (g[1] - x) ^ 2 + (g[2] - z) ^ 2 <= r * r then c += g[3] end end
+        return c
+    end
     local function flat(v) return Vector3.new(v.X, 0, v.Z) end
     local units = myUnits()
+    local worst, worstRatio, worstAng, worstH, worstPos
+    local bestFor = {} -- range -> best cover, its angle on the ring
     for _, u in units do
         local slot = slotOf(hb, u)
         local h = slot and hb[slot]
-        if h and not isFarm(h.def) and (movedAt[u] or 0) < os.clock() then
-            local pos = u:GetPivot().Position
+        if h and not isFarm(h.def) and roleOf(h.def) ~= "buffer" and (movedAt[u] or 0) < os.clock() then
             local r = plannedRange(slot, h)
-            local covered = false
-            for _, m in segs do if (flat(m) - flat(pos)).Magnitude <= r then covered = true break end end
-            if not covered then
-                -- target entry: the one with the fewest of our units near it
-                local best, bestN
-                for _, p in anchors do
-                    local n = 0
-                    for _, o in units do if (flat(o:GetPivot().Position) - flat(p)).Magnitude < 10 then n += 1 end end
-                    if not bestN or n < bestN then best, bestN = p, n end
+            if not bestFor[r] then
+                local bc, ba = 0, 0
+                for deg = 0, 355, 5 do
+                    local ang = math.rad(deg)
+                    local c = cover(base.X + math.cos(ang) * ring, base.Z + math.sin(ang) * ring, r)
+                    if c > bc then bc, ba = c, ang end
                 end
-                local d0 = (flat(best) - flat(base)).Unit
-                local ang0 = math.atan2(d0.Z, d0.X)
-                for k = 0, 12 do
-                    local ang = ang0 + (k % 2 == 1 and 1 or -1) * math.ceil(k / 2) * (2.2 * hitR(h.def) / ring)
-                    local p = Vector3.new(base.X + math.cos(ang) * ring, pos.Y, base.Z + math.sin(ang) * ring)
-                    local free = not arenaBlocked(p, 0.3)
-                    for _, o in units do if free and (flat(o:GetPivot().Position) - flat(p)).Magnitude < 2 * hitR(h.def) then free = false end end
-                    if free then
-                        movedAt[u] = os.clock() + 30
-                        local ok, res = pcall(Game.invoke, "arena_move_unit", u, CFrame.new(p, Vector3.new(base.X, p.Y, base.Z)))
-                        Core.log("stadium move", h.id, ("(%.1f, %.1f) -> (%.1f, %.1f)"):format(pos.X, pos.Z, p.X, p.Z), ok and tostring(res) or ("ERROR " .. tostring(res)))
-                        return true
-                    end
-                end
-                movedAt[u] = os.clock() + 30 -- no free spot: try again later
+                bestFor[r] = { bc, ba }
             end
+            local pos = u:GetPivot().Position
+            local bc = bestFor[r][1]
+            local ratio = bc > 0 and cover(pos.X, pos.Z, r) / bc or 1
+            if ratio < 0.6 and (not worstRatio or ratio < worstRatio) then worst, worstRatio, worstAng, worstH, worstPos = u, ratio, bestFor[r][2], h, pos end
         end
     end
+    if not worst then return end
+    local h, pos = worstH, worstPos
+    for k = 0, 16 do
+        local ang = worstAng + (k % 2 == 1 and 1 or -1) * math.ceil(k / 2) * (2.2 * hitR(h.def) / ring)
+        -- the ground point, like the game's own move (the unit's pivot is ~1.3 studs up: refused, seen live 2026-12-14)
+        local p = Vector3.new(base.X + math.cos(ang) * ring, tonumber(a:GetAttribute("_floor_y")) or base.Y, base.Z + math.sin(ang) * ring)
+        local free = not arenaBlocked(p, 0.3)
+        for _, o in units do if free and o ~= worst and (flat(o:GetPivot().Position) - flat(p)).Magnitude < 2 * hitR(h.def) then free = false end end
+        if free then
+            movedAt[worst] = os.clock() + 30
+            local ok, res = pcall(Game.invoke, "arena_move_unit", worst, CFrame.new(p, Vector3.new(base.X, p.Y, base.Z)))
+            Core.log("stadium move", h.id, ("(%.1f, %.1f) -> (%.1f, %.1f) cover %.0f%% of best"):format(pos.X, pos.Z, p.X, p.Z, worstRatio * 100), ok and tostring(res) or ("ERROR " .. tostring(res)))
+            return true
+        end
+    end
+    movedAt[worst] = os.clock() + 30 -- no free spot: try again later
+    Core.log("stadium move", h.id, ("no free spot near %.0f deg (cover %.0f%% of best)"):format(math.deg(worstAng), worstRatio * 100))
 end
 
 local copyNo = 0 -- Stadium: copies of this unit already standing (set by place / planSpots before centerFor): copy k takes entry n + k, so copies spread over the entries
