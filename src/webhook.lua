@@ -82,7 +82,7 @@ local function data(name)
     end
     return cache[name] or {}
 end
-local CURRENCY = { gems = "Gems", gold = "Gold", units = "Units", GemsLegacy = "Legacy Gems", AprilCoins = "April Coins" } -- not in the Items data
+local CURRENCY = { gems = "Gems", gold = "Gold", units = "Units", GemsLegacy = "Legacy Gems", AprilCoins = "April Coins", HalloweenCandies = "Halloween Candies" } -- not in the Items data
 local function readable(id)
     id = tostring(id):gsub("^_+", ""):gsub("__.*$", ""):gsub("_", " "):gsub("(%l)(%u)", "%1 %2")
     return (id:gsub("(%a)([%w']*)", function(a, b) return a:upper() .. b end))
@@ -101,18 +101,25 @@ local STAGE = { story = "Story", raid = "Raid", challenge = "Challenge", infinit
 -- Remnant totals (user, 2026-10-26): "(Total: N)" next to what a match or chest run gave. The lobby reads the real count
 -- from the profile (profile_data.inventory.normal_items); a match has no profile, so the last lobby reading is kept in
 -- Data/totals_<user>.json and each match's drops are added to it. Unknown total = no suffix, never a guess.
-local TRACK = { star_remnant = true, star_remnant_limited = true, SummerPearls = true, gems = true, gold = true, xp = true, trait = true, swordsmith_dawn_coin = true, swordsmith_scarlet_ore = true }
+local TRACK = { star_remnant = true, star_remnant_limited = true, SummerPearls = true, HalloweenCandies = true, gems = true, gold = true, xp = true, trait = true, swordsmith_dawn_coin = true, swordsmith_scarlet_ore = true }
 -- Misty Village currencies (update 21.5): listed under Rewards with the amount of the whole match (game_finished.item_reward, read live 2026-11-22: a Day win gave
 -- item_reward = { dawn coin 56, scarlet ore 66 } while new_items only held the 20-coin win bonus), so they are left out of the Drops list and counted from item_reward.
 local GAINED = { "swordsmith_scarlet_ore", "swordsmith_dawn_coin" }
 local IS_GAINED = { swordsmith_scarlet_ore = true, swordsmith_dawn_coin = true }
-local RESOURCE = { SummerPearls = true } -- kept in profile_data.resources (user, 2026-11-02), not inventory.normal_items
+local RESOURCE = { SummerPearls = true, HalloweenCandies = true } -- kept in profile_data.resources (user, 2026-11-02), not inventory.normal_items
 local TOP = { gems = "gem_amount", gold = "gold_amount", xp = "player_xp", trait = "trait_reroll_tokens" } -- profile_data top-level fields (seen live 2026-11-10)
 local totalsFile = Core.paths.data .. "/totals_" .. game:GetService("Players").LocalPlayer.Name .. ".json"
 local totals = {}
 do
     local ok, d = pcall(function() return HttpService:JSONDecode(readfile(totalsFile)) end)
     if ok and type(d) == "table" then for id in TRACK do if type(d[id]) == "number" then totals[id] = d[id] end end end
+end
+-- Live counters (LocalPlayer._stats._resource<Id>, e.g. _resourceHalloweenCandies, seen live 2026-12-14): right in a match too, where the profile copy
+-- is the one from when the match server loaded (it showed 8,089 Halloween Candies while the counter said 18,812 after hours of replays).
+local function liveResource(id)
+    local st = game:GetService("Players").LocalPlayer:FindFirstChild("_stats")
+    local v = RESOURCE[id] and st and st:FindFirstChild("_resource" .. id)
+    return v and tonumber(v.Value) or nil
 end
 local function saveTotals() pcall(writefile, totalsFile, HttpService:JSONEncode(totals)) end
 -- The lobby profile; in a match the unit service holds the same profile_data (seen live 2026-11-02).
@@ -132,7 +139,7 @@ local function readProfileTotals()
         local src = TOP[id] and pd or RESOURCE[id] and res or items
         if type(src) ~= "table" then continue end
         local key = TOP[id] or id
-        local n = type(src[key]) == "number" and src[key] or 0
+        local n = liveResource(id) or (type(src[key]) == "number" and src[key] or 0)
         if totals[id] ~= n then totals[id] = n changed = true end
     end
     if changed then saveTotals() end
@@ -145,7 +152,7 @@ local function commas(n) return (tostring(math.floor(n)):reverse():gsub("(%d%d%d
 local function totalOf(id) return TRACK[id] and totals[id] and (" · %s total"):format(commas(totals[id])) or "" end
 
 -- Custom emoji for currencies: cfg.emoji["gems"] = "<:zh_gems:123...>" (pasted from Discord, see the Webhook tab).
-local ICON_ALIAS = { star_remnant_limited = "star_remnant", swordsmith_dawn_coin = "dawn_coin", swordsmith_scarlet_ore = "scarlet_ore" } -- the game uses one icon for both Star Remnants; paste <:zh_dawn_coin:id> and <:zh_scarlet_ore:id> for the Misty currencies
+local ICON_ALIAS = { HalloweenCandies = "candies", star_remnant_limited = "star_remnant", swordsmith_dawn_coin = "dawn_coin", swordsmith_scarlet_ore = "scarlet_ore" } -- the game uses one icon for both Star Remnants; paste <:zh_dawn_coin:id> and <:zh_scarlet_ore:id> for the Misty currencies
 -- Built-in emoji (user, 2026-11-22: friends should not have to upload their own): the icons were uploaded once to the owner's Discord server and a webhook can
 -- use a custom emoji from any server, because the id is public. An emoji already saved in a config (cfg.emoji, there is no box for it any more) wins; an emoji that is later deleted from that server
 -- shows as plain text, so keep the server. UNVERIFIED: a friend's webhook rendering them (never tested outside the owner's server). Add dawn_coin and scarlet_ore
@@ -273,14 +280,14 @@ end
 
 -- Always shown on a match embed (user, 2026-11-10): {tracked id, label}, three per column. "-" = balance not read yet.
 local BALANCES = {
-    { "gems", "Gems" }, { "gold", "Gold" }, { "SummerPearls", "Summer Pearls" },
+    { "gems", "Gems" }, { "gold", "Gold" }, { "SummerPearls", "Summer Pearls" }, { "HalloweenCandies", "Halloween Candies" },
     { "star_remnant", "Star Remnant" }, { "star_remnant_limited", "Star Remnant (Limited)" }, { "trait", "Trait Rerolls" },
     { "swordsmith_dawn_coin", "Dawn Coins" }, { "swordsmith_scarlet_ore", "Scarlet Ore" },
 }
 local function balanceFields()
     local cols = { {}, {} }
     for i, b in BALANCES do
-        local n = totals[b[1]]
+        local n = liveResource(b[1]) or totals[b[1]]
         table.insert(cols[i <= math.ceil(#BALANCES / 2) and 1 or 2], ("%s%s **%s**"):format(icon(b[1]), b[2], n and commas(n) or "-"))
     end
     return { name = "Balances", value = table.concat(cols[1], "\n"), inline = true },

@@ -401,8 +401,7 @@ end
 
 -- Group Survival (user, 2026-12-14): the same players ticked on every account; host order is A-Z by username. Seen live with 3 accounts: a game party (party_invite)
 -- goes along into arena_lobby_enter(1, true) (the lowest lobby, private, only the party) and onto the host's Survival pad (open_arena_portal) at once.
--- One host at a time without talking to each other (an account only sees its own Host Keys): the n-th name here hosts after (n-1) x 60 s with no group
--- pad open, so the first one with keys always wins; an account that hosted in the last 30 min hosts at once, one with no keys never. Back in the lobby
+-- One host at a time without talking to each other: the host is the party owner (see groupStep). Back in the lobby
 -- the group regroups: everyone goes to the main lobby and the others teleport to the first online name's server (Players:GetFriendsOnline, a public
 -- server). A member gone from a match makes the rest leave (loop below groupStep).
 local Players = game:GetService("Players")
@@ -416,7 +415,12 @@ local function playerNamed(n)
     -- usernames only: display names are not unique, a stranger could take one and be invited or accepted
     for _, p in Players:GetPlayers() do if p.Name:lower() == n then return p end end
 end
-local groupSince, leftAt, startWait, joinTry = nil, 0, nil, 0
+local groupSince, leftAt, startWait, joinTry, partySince = nil, 0, nil, 0, nil
+local function hostKeys()
+    local pd = Game.profile()
+    local core = Game.loader().load_core_service(script, "HeavensArenaCore")
+    return pd and core.survival_keys_left(pd._heavens_arena, workspace:GetServerTimeNow()) or 0
+end
 local function groupPad(set)
     local f = workspace:FindFirstChild("_PORTALS") and workspace._PORTALS:FindFirstChild("Lobbies")
     for _, pad in f and f:GetChildren() or {} do
@@ -457,11 +461,41 @@ local function groupStep()
     local waited = os.clock() - groupSince
     local others = {}
     for _, p in here do if p ~= LP then table.insert(others, p) end end
-    if Hub.Party then
-        if me == 1 then Hub.Party.invite(others) end
-        if not Hub.Party.id(LP) or #others > 0 then Hub.Party.accept(others) end
-    end
     local arena = Game.loader().IsArenaLobby
+    -- The host is the PARTY OWNER, the one who invited everyone (user, 2026-12-15: a host cannot be changed while still in a party; only the owner's
+    -- lobby pulls the party). A host with no Host Keys leaves the party; the party passes on or ends, and the first one with keys (15 s apart in name
+    -- order) forms a new one. Everyone else only accepts the invites of group members.
+    local keys = hostKeys()
+    local iOwn, follower = false, false
+    if Hub.Party and #others > 0 then
+        local ownerId = Hub.Party.owner()
+        local ownerIn = false
+        if ownerId then for _, p in here do if p.UserId == ownerId then ownerIn = true end end end
+        iOwn = ownerId == LP.UserId
+        if iOwn and keys <= 0 then
+            say("no Host Keys: stepping down as host")
+            if os.clock() - leftAt > 10 then leftAt = os.clock() log("group: out of Host Keys, party_leave", pcall(Game.invoke, "party_leave")) end
+            return
+        end
+        if ownerId and not ownerIn then
+            say("leaving a party of someone outside the group")
+            log("group: party of a stranger, party_leave", pcall(Game.invoke, "party_leave"))
+            return
+        end
+        if not ownerId then
+            partySince = partySince or os.clock()
+            Hub.Party.accept(others)
+            if keys > 0 and os.clock() - partySince >= 15 * (me - 1) then
+                say("forming the party")
+                Hub.Party.invite(others)
+            else
+                say("waiting for a host with Host Keys to form the party")
+            end
+            return
+        end
+        partySince = nil
+        if iOwn then Hub.Party.invite(others) else Hub.Party.accept(others) follower = true end
+    end
     -- regroup: someone is missing. Right after a regroup leave (cfg.regroupAt) no waiting; while a missing one is online the group waits up to
     -- 10 min for them, an offline one 90 s (then the ones here go without them).
     local online = #absent > 0 and friendsOnline() or {}
@@ -470,11 +504,18 @@ local function groupStep()
     if #absent > 0 and waited < (anyOnline and 600 or 90) then
         local hold = (os.time() - (cfg.regroupAt or 0) < 600) and 0 or 60
         if waited < hold then say(("waiting for %s (%d s)"):format(table.concat(absent, ", "), math.floor(hold - waited))) return end
-        if arena then
-            if os.clock() - leftAt > 30 then leftAt = os.clock() say("not everyone is here: going to the main lobby to regroup") log("group: regroup, arena_lobby_leave", pcall(Game.invoke, "arena_lobby_leave", "hub")) end
+        -- the arena leave once per 15 min: a member that stays away must not send the group round in circles (seen 2026-12-15: leave / enter every 3 min)
+        if arena and os.time() - (cfg.regroupLeftAt or 0) > 900 then
+            if os.clock() - leftAt > 30 then
+                leftAt = os.clock()
+                cfg.regroupLeftAt = os.time()
+                Core.save_config()
+                say("not everyone is here: going to the main lobby to regroup")
+                log("group: regroup, arena_lobby_leave", pcall(Game.invoke, "arena_lobby_leave", "hub"))
+            end
             return
         end
-        local f = regroupWith(names, online)
+        local f = not arena and regroupWith(names, online)
         if f and f.PlaceId == game.PlaceId and f.GameId ~= game.JobId and os.clock() - leftAt > 30 then
             leftAt = os.clock()
             say("joining " .. f.UserName .. "'s server")
@@ -482,8 +523,11 @@ local function groupStep()
             log("group: teleport to", f.UserName, pcall(function() game:GetService("TeleportService"):TeleportToPlaceInstance(f.PlaceId, f.GameId, LP) end))
             return
         end
-        say(("waiting for %s to regroup (%d s)"):format(table.concat(absent, ", "), math.floor((anyOnline and 600 or 90) - waited)))
-        return
+        if not arena then
+            say(("waiting for %s to regroup (%d s)"):format(table.concat(absent, ", "), math.floor((anyOnline and 600 or 90) - waited)))
+            return
+        end
+        -- in the arena after a regroup: go on with the ones here
     end
     -- the party is not complete yet: give the invites a moment
     if Hub.Party and #others > 0 then
@@ -492,12 +536,12 @@ local function groupStep()
         if not whole and waited < 60 then say("forming the party") return end
     end
     if not arena then
-        -- the first name here takes the party to the lowest Stadium lobby (private: only the party); the next one if that does not happen
-        if me == 1 or waited > 60 * me then
+        -- the party owner takes the party to the lowest Stadium lobby (private: only the party)
+        if not follower then
             say("taking the group to the Stadium lobby")
             log("group: arena_lobby_enter", pcall(Game.invoke, "arena_lobby_enter", 1, true))
         else
-            say("waiting for " .. here[1].Name .. " to take the group to the Stadium")
+            say("waiting for the host to take the group to the Stadium")
         end
         return
     end
@@ -531,12 +575,8 @@ local function groupStep()
         say("on " .. owner.Name .. "'s Survival lobby")
         return
     end
-    local pd = Game.profile()
-    local core = Game.loader().load_core_service(script, "HeavensArenaCore")
-    local keys = pd and core.survival_keys_left(pd._heavens_arena, workspace:GetServerTimeNow()) or 0
-    if keys <= 0 then say("no Host Keys: waiting for the next host") return end
-    local delay = (os.time() - (cfg.lastHosted or 0) < 1800) and 0 or 60 * (me - 1)
-    if waited < delay then say(("waiting for a group lobby, hosting in %d s"):format(math.floor(delay - waited))) return end
+    if follower then say("waiting for the host to open Survival") return end
+    if keys <= 0 then say("no Host Keys") return end
     say(("hosting Survival for the group (%d Host Keys left)"):format(keys))
     log("group: open survival", keys, "keys", pcall(Game.invoke, "open_arena_portal", { difficulty = "Hard", mode = "survival" }))
 end

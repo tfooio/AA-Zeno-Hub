@@ -150,6 +150,8 @@ end
 
 -- Group Survival (src/stadium.lua) uses the same invite / accept with its own name list.
 Party.invite, Party.accept, Party.id = invite, acceptInvites, partyId
+-- UserId of the owner of my party (the one who invited everyone; the game's PartyOwnerId attribute, read live 2026-12-15), nil without a party.
+function Party.owner() return partyId(LP) and tonumber(LP:GetAttribute("PartyOwnerId")) or nil end
 
 -- Called by the joiner after it picked a level and before request_start_game: with Host Mode on, wait until every
 -- listed player in the server is on the pad (or Host Wait runs out, always before the pad's own timer), then go.
