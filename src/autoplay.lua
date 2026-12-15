@@ -1044,9 +1044,81 @@ end
 -- hills within Hill Percentage; `boost` widens both radii when nothing in the pass before passed the hitbox check. Candidates are
 -- ordered by the square spiral around the origin (the origin cell first), the same origin for every unit, so the first free cell
 -- in spiral order wins and the units grow outward in a packed square.
+-- Stadium hill units (user, 2026-12-15): on the Survival map the hills lie 20-110 studs from the base, far outside the search around an entry, so a hill unit
+-- never found a spot. They scan every hill cell within HILL_SCAN of the base and score it by the enemy route steps (outside the base circle, weighted by the
+-- routes sharing a step) inside the unit's range: the hill that covers the most of the enemy's way is first; the usual free-spot checks then take the first
+-- free one down the list. Cached per range and routes string (a scan is ~1000 raycasts the first time). AutoPlay.forceHill[unitId] = true treats a unit
+-- as a hill unit (tests: a Commander can stand on hills, the game's own data says hybrid).
+local HILL_SCAN = 120
+local arenaBlocked -- defined below with the other arena checks
+-- The game's own rule for a spot on a hill (PlacementCore.arena_spot_ok, hill branch): the surface is flat enough, and the hill stands >= 2.5 studs above the ground
+-- at the spot and 0.5 studs around it. (Its last test, no terrain within 0.8 studs, is left to the server.)
+local groundRp
+local function hillSpotOk(pos)
+    local hill = T:FindFirstChild("hill")
+    if not hill then return false end
+    groundRp = groundRp or RaycastParams.new()
+    groundRp.FilterType, groundRp.FilterDescendantsInstances = Enum.RaycastFilterType.Include, { T.ground }
+    local top = workspace:Raycast(pos + Vector3.new(0, 3, 0), Vector3.new(0, -4, 0), rp)
+    if not top or top.Normal.Y < 0.6 or not top.Instance:IsDescendantOf(hill) then return false end
+    local floor = workspace:Raycast(top.Position, Vector3.new(0, -60, 0), groundRp)
+    if not floor or top.Position.Y - floor.Position.Y < 2.5 then return false end
+    local hillRp = RaycastParams.new()
+    hillRp.FilterType, hillRp.FilterDescendantsInstances = Enum.RaycastFilterType.Include, { hill }
+    for i = 0, 7 do
+        local a = i * math.pi / 4
+        local r = workspace:Raycast(pos + Vector3.new(math.cos(a) * 0.5, 4, math.sin(a) * 0.5), Vector3.new(0, -8, 0), hillRp)
+        if not r or r.Position.Y - floor.Position.Y < 2.5 then return false end
+    end
+    return true
+end
+local hillCache = {}
+local function arenaHills(R0)
+    local a = workspace:FindFirstChild("_arena")
+    local base, ring = arenaRing()
+    if not (a and base) then return {} end
+    local sig = tostring(a:GetAttribute("_routes"))
+    local hit = hillCache[R0]
+    if hit and hit.sig == sig then return table.clone(hit.out) end
+    local segs = {}
+    for seg in sig:gmatch("[^;]+") do
+        local x1, z1, x2, z2, n = seg:match("^%s*([%-%d.]+),([%-%d.]+),([%-%d.]+),([%-%d.]+),?([%-%d.]*)")
+        if x1 then
+            local x, z = (tonumber(x1) + tonumber(x2)) / 2, (tonumber(z1) + tonumber(z2)) / 2
+            if (x - base.X) ^ 2 + (z - base.Z) ^ 2 >= ring * ring then table.insert(segs, { x, z, tonumber(n) or 1 }) end
+        end
+    end
+    local out = {}
+    local reach2 = (R0 * 0.95) ^ 2
+    local cx, cz = math.floor(base.X / STEP + 0.5), math.floor(base.Z / STEP + 0.5)
+    local n = math.ceil(HILL_SCAN / STEP)
+    for ix = cx - n, cx + n do
+        if (ix - cx) % 12 == 0 then task.wait() end -- ~1000 raycasts + hill checks the first time: spread over frames
+        for iz = cz - n, cz + n do
+            local dx, dz = (ix - cx) * STEP, (iz - cz) * STEP
+            if dx * dx + dz * dz <= HILL_SCAN * HILL_SCAN then
+                local cl = cell(ix, iz, base.Y)
+                if cl and cl.cls == "H" and hillSpotOk(cl.pos) then
+                    local cover = 0
+                    for _, g in segs do if (g[1] - cl.pos.X) ^ 2 + (g[2] - cl.pos.Z) ^ 2 <= reach2 then cover += g[3] end end
+                    if cover > 0 then table.insert(out, { pos = cl.pos, score = cover * 100 - math.sqrt(dx * dx + dz * dz) * 0.1, cls = "H", key = ix * 100003 + iz }) end
+                end
+            end
+        end
+    end
+    table.sort(out, function(x, y) return x.score > y.score end)
+    hillCache[R0] = { sig = sig, out = out }
+    return table.clone(out)
+end
+AutoPlay.forceHill, AutoPlay.arenaHills = {}, arenaHills
+
 local function rank(slot, h, placed, center, around, boost, picked)
     local def = h.def
     local R0 = plannedRange(slot, h)
+    if stad() and (def.hill_unit or AutoPlay.forceHill[h.id]) and roleOf(def) ~= "farm" then
+        local hills = arenaHills(R0)
+        if #hills > 0 then return hills end
+    end
     if roleOf(def) == "farm" then -- money units do not attack: use the longest range in the lineup so they stand with the others
         R0 = 0
         for sl, hh in hb do if not isFarm(hh.def) then R0 = math.max(R0, plannedRange(sl, hh)) end end
@@ -1169,7 +1241,7 @@ end
 -- Stadium: the arena lists its cover and walls as "x0,z0,x1,z1;..." rectangles and keeps a circle around the base (_base_keep_out) free; a spot inside any
 -- of them is refused by the game ("Cannot place unit here!"), so it is dropped here before any call.
 local arenaGeo, arenaGeoSig
-local function arenaBlocked(pos, r)
+function arenaBlocked(pos, r, hill)
     local a = workspace:FindFirstChild("_arena")
     if not a then return false end
     local sig = tostring(a:GetAttribute("_cover")) .. tostring(a:GetAttribute("_walls"))
@@ -1185,7 +1257,7 @@ local function arenaBlocked(pos, r)
             end
         end
     end
-    for _, q in arenaGeo do
+    for _, q in (not hill and arenaGeo or {}) do -- the game checks the cover rects for ground spots only, a hill spot has its own rule (hillSpotOk)
         if pos.X > q[1] - r and pos.X < q[3] + r and pos.Z > q[2] - r and pos.Z < q[4] + r then return true end
     end
     local base = a:GetAttribute("_base_centre")
@@ -1199,7 +1271,7 @@ end
 local function spotFree(c, h, virtual)
     if (blacklist[c.key] or 0) > os.clock() then return false end
     local r = hitR(h.def)
-    if stad() and arenaBlocked(c.pos, r) then return false end
+    if stad() and arenaBlocked(c.pos, r, c.cls == "H") then return false end
     local pk = packed()
     if touches(c.pos, r, pk) then return false end
     local m = cfg.margin
@@ -1347,7 +1419,7 @@ AutoPlay.arenaMove = function()
     for _, u in units do
         local slot = slotOf(hb, u)
         local h = slot and hb[slot]
-        if h and not isFarm(h.def) and roleOf(h.def) ~= "buffer" and (movedAt[u] or 0) < os.clock() then
+        if h and not isFarm(h.def) and not h.def.hill_unit and roleOf(h.def) ~= "buffer" and (movedAt[u] or 0) < os.clock() then
             local r = plannedRange(slot, h)
             if not bestFor[r] then
                 local bc, ba = 0, 0
