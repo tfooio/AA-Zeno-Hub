@@ -82,13 +82,22 @@ local function candyItems()
     end
     return out
 end
+local candyFail = {} -- id -> candies count when refused: skipped until candies increase
 local function buyCandyItems()
     for _, it in candyItems() do
         if cfg.candy.known[it.id] == nil then cfg.candy.known[it.id] = true cfg.candy.items[it.id] = true end
-        if alive() and cfg.candy.enable and cfg.candy.items[it.id] and owned(it.id) == 0 and candies() - cfg.candy.keep >= it.cost then
-            local before = candies()
+        local cur = candies()
+        if candyFail[it.id] and cur <= candyFail[it.id] then continue end
+        if alive() and cfg.candy.enable and cfg.candy.items[it.id] and owned(it.id) == 0 and cur - cfg.candy.keep >= it.cost then
+            local before = cur
             call("buy_item_generic", it.id, "event", "event_shop2", "1")
-            if wait(function() return candies() < before end, 4) then log("candy shop: bought", it.id, "for", it.cost) else log("candy shop:", it.id, "was not taken") end
+            if wait(function() return candies() < before end, 4) then
+                candyFail[it.id] = nil
+                log("candy shop: bought", it.id, "for", it.cost)
+            else
+                candyFail[it.id] = before
+                log("candy shop:", it.id, "was not taken, pausing until currency changes")
+            end
             task.wait(0.5)
         end
     end

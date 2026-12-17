@@ -668,51 +668,6 @@ if Tabs then
             Hub.UI.Library:Notify(("Shop preset applied: %s"):format(p.name))
         end)
         shop:AddLabel("Applying replaces only the Shop selection and its buy order.", true)
-
-        -- Dungeon Info tab: the game's own data, read live.
-        local I = Tabs.DungeonInfo
-        if I then
-            local howto = I:AddLeftGroupbox("How a run works", "book-open")
-            for _, line in {
-                "Get a Dungeon Run Key from the Gambler's shop in the lobby (from the game's own tutorial text).",
-                "A run is 20 depths. At each depth you pick 1 of up to 3 rooms; every room is a normal match with a special flag.",
-                "You have 5 hearts. A lost match costs 1 heart and you must replay the same room; at 0 hearts the run ends.",
-                "Chests are collected as you go. Open them in a chest-open room (every 5 depths) or at the end; waiting for the end gives a chance at a secret limited unit.",
-                "Hoard rooms drop dungeon coins. Spend them in shops after a won match; items last for the rest of the run. Dungeon matches start with 2500 yen.",
-                "Cursed items make enemies harder. Shrines offer stronger curses at a chance of greatly boosted rewards (the game does not say which rewards it boosts).",
-            } do howto:AddLabel(line, true) end
-
-            local rooms = I:AddLeftGroupbox("Rooms", "door-open")
-            for _, line in {
-                "Hoard: coins to spend in shops.",
-                "Shop: after the match, buy up to 3 offered items with coins.",
-                "Chest / Rare Chest: +1 chest (rare chest) to open later.",
-                "Open Chest: a checkpoint every 5 depths (5, 10, 15) that every room of that depth carries, so it is not a choice. The hub keeps the chests stored and opens them all after the last room, when your luck is highest.",
-                "Shrine: offered a curse; accept for a chance at better rewards, or decline.",
-                "Curse: the room carries a curse item that is active in the match.",
-                "Final Boss: the last depth of the run.",
-            } do rooms:AddLabel(line, true) end
-
-            local function sorted(pred)
-                local out = {}
-                for id, it in items do if pred(id, it) then table.insert(out, it) end end
-                table.sort(out, function(a, b) return a.name < b.name end)
-                return out
-            end
-            local function fill(box, list, shop)
-                for _, it in list do
-                    local extra = shop and (it.chance and it.chance > 0 and (" (%d%% shop chance)"):format(it.chance * 100) or " (not sold in shops)") or ""
-                    box:AddLabel(shop and ("%s - %d coins%s: %s"):format(it.name, it.cost, extra, it.description) or ("%s: %s"):format(it.name, it.description), true)
-                end
-            end
-            local shopBox = I:AddRightTabbox()
-            for _, tier in { { "1", "T1" }, { "2", "T2" }, { "3", "T3" }, { "legendary", "Legend" } } do
-                fill(shopBox:AddTab(tier[2]), sorted(function(id, it) return not id:find("^_curse_") and it.tier == tier[1] end), true)
-            end
-            local curseBox = I:AddRightTabbox()
-            fill(curseBox:AddTab("Curses"), sorted(function(id, it) return id:find("^_curse_") and it.tier ~= "super" end))
-            fill(curseBox:AddTab("Super Curses"), sorted(function(id, it) return id:find("^_curse_") and it.tier == "super" end))
-        end
     end
 end
 

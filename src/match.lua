@@ -277,7 +277,11 @@ task.spawn(function()
     vf = vf and vf:WaitForChild("VotingFinished", 10)
     -- Keeps running after voting ends: a seamless replay resets VotingFinished in the same match.
     while alive() and vf do
-        if (cfg.vote_start or forced()) and not vf.Value then pcall(Game.invoke, "vote_start") end
+        if (cfg.vote_start or forced()) and not vf.Value then
+            if not (Hub.Stadium and Hub.Stadium.preStartBusy and Hub.Stadium.preStartBusy()) then
+                pcall(Game.invoke, "vote_start")
+            end
+        end
         task.wait(2)
     end
 end)

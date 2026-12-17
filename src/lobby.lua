@@ -213,6 +213,7 @@ end
 -- Gold shop -----------------------------------------------------------------------------------------------
 -- The client's stock number never drops; what is left is stock minus gold_shop_data.bought_items[id] (the
 -- game's shop UI does the same), and the server caps an over-buy.
+local shopFail = {} -- id -> { gold, bought }: skipped until restock or gold increases
 local function shop()
     local G = Game.loader().load_client_service(script, "GoldShopServiceClient")
     local stock = G.shop_items_for_sale
@@ -222,12 +223,24 @@ local function shop()
     for id in stock do cfg.shop.known[id] = true end
     for id, on in cfg.shop.items do
         local it = stock[id]
-        local n = on and it and math.min(it.stock - (bought[id] or 0), math.floor(gold / it.gold_cost)) or 0
+        local b = bought[id] or 0
+        local f = shopFail[id]
+        if f and f.bought == b and gold <= f.gold then continue end
+        local n = on and it and math.min(it.stock - b, math.floor(gold / it.gold_cost)) or 0
         if n > 0 then
+            local beforeG, beforeB = stats.gold_amount.Value, b
             Core.log("lobby shop", id, n)
             call("buy_gold_shop_item", id, tostring(n))
-            gold -= n * it.gold_cost
             task.wait(2)
+            local afterG = stats.gold_amount.Value
+            local afterB = (svc().session.profile_data.gold_shop_data.bought_items or {})[id] or 0
+            if afterG >= beforeG and afterB == beforeB then
+                shopFail[id] = { gold = beforeG, bought = beforeB }
+                Core.log("lobby shop:", id, "refused or out of stock, pausing until restock")
+            else
+                shopFail[id] = nil
+            end
+            gold = afterG
         end
     end
 end
@@ -241,6 +254,7 @@ end
 -- Gambler's Shop -------------------------------------------------------------------------------------------
 -- Same shape as the gold shop (buy_madoka_shop_item(key, "<amount>"), left = stock - madoka_shop_data.bought_items[key])
 -- but each unit costs item_cost.amount of an inventory item (Sacred Treasure = shibuya_wheel) instead of gold.
+local gamblerFail = {} -- key -> { have, bought }: skipped until restock or currency increases
 local function gambler()
     local M = Game.loader().load_client_service(script, "MadokaShopServiceClient")
     local stock = M.shop_items_for_sale
@@ -252,13 +266,25 @@ local function gambler()
         local it = stock[key]
         local cost = it and it.item_cost
         if on and cost then
+            local b = bought[key] or 0
             have[cost.item_id] = have[cost.item_id] or count(cost.item_id)
-            local n = math.min(it.stock - (bought[key] or 0), math.floor(have[cost.item_id] / cost.amount))
+            local f = gamblerFail[key]
+            if f and f.bought == b and have[cost.item_id] <= f.have then continue end
+            local n = math.min(it.stock - b, math.floor(have[cost.item_id] / cost.amount))
             if n > 0 then
+                local beforeH, beforeB = count(cost.item_id), b
                 Core.log("lobby gambler", key, n)
                 call("buy_madoka_shop_item", key, tostring(n))
-                have[cost.item_id] -= n * cost.amount
                 task.wait(2)
+                local afterH = count(cost.item_id)
+                local afterB = (svc().session.profile_data.madoka_shop_data.bought_items or {})[key] or 0
+                if afterH >= beforeH and afterB == beforeB then
+                    gamblerFail[key] = { have = beforeH, bought = beforeB }
+                    Core.log("lobby gambler:", key, "refused or out of stock, pausing until restock")
+                else
+                    gamblerFail[key] = nil
+                end
+                have[cost.item_id] = afterH
             end
         end
     end

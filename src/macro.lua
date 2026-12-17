@@ -98,13 +98,20 @@ do
             Core.save_config()
         end
     end))
-    gui.Enabled = cfg.overlay
+    gui.Enabled = false
     gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
     overlay.gui = gui
     table.insert(Hub.connections, { Disconnect = function() gui:Destroy() end })
 end
 
-local function status(key, text) overlay[key].Text = (key == "wait" and "Waiting: " or key == "last" and "Last: " or "Next: ") .. text end
+local function status(key, text)
+    overlay[key].Text = (key == "wait" and "Waiting: " or key == "last" and "Last: " or "Next: ") .. text
+    if key == "wait" and overlay.gui then
+        local active = text ~= "idle" and text ~= "stopped" and text ~= "lobby" and text ~= "done"
+        overlay._active = active
+        overlay.gui.Enabled = cfg.overlay and active
+    end
+end
 status("last", "-") status("next", "-") status("wait", Hub.mode == "match" and "idle" or "lobby")
 
 -- UI
@@ -254,7 +261,7 @@ if Tabs then
     conf:AddSlider("MacroRetries", { Text = "Macro Retry Limit", Tooltip = "Failed tries before a step is skipped. 0 = never skip.", Default = cfg.retries, Min = 0, Max = 100, Rounding = 0, Callback = set("retries") })
     conf:AddToggle("MacroOverlay", { Text = "Show status bar", Default = cfg.overlay, Callback = function(v)
         set("overlay")(v)
-        overlay.gui.Enabled = v
+        overlay.gui.Enabled = v and overlay._active == true
     end })
 
     local info = Tabs.Macro:AddRightGroupbox("Information", "info")

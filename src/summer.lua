@@ -572,6 +572,7 @@ local function gems()
     local v = st and st:FindFirstChild("gem_amount")
     return v and v.Value or 0
 end
+local merchantFail = {} -- id -> { spent, left }: skipped until stock changes or currency increases
 local function merchant()
     local ok, shop = pcall(Game.invoke, "request_current_bsd_shop")
     if not (ok and type(shop) == "table") then return end
@@ -597,15 +598,19 @@ local function merchant()
             have, cost, spend = pearls, tonumber(rc.amount), pearls
         end
         if cost and cost > 0 then
+            local f = merchantFail[it.id]
+            if f and f.left == it.left and spend() <= f.spent then continue end
             local n = math.min(it.left, math.floor(math.max(have(), 0) / cost))
             for _ = 1, n do
                 if not (alive() and cfg.merchant.enable) then return end
                 local before = spend()
                 call("buy_bsd_shop_item", it.id, "1")
                 if not wait(function() return spend() < before end, 4) then
-                    Core.log("ERROR summer merchant: buying", it.id, "was not taken (currency stayed at", before .. ")")
+                    merchantFail[it.id] = { spent = before, left = it.left }
+                    Core.log("summer merchant: buying", it.id, "was not taken (currency stayed at", before .. "), pausing until restock")
                     break
                 end
+                merchantFail[it.id] = nil
                 Core.log("summer merchant: bought", it.id, "for", cost)
                 task.wait(0.4)
             end

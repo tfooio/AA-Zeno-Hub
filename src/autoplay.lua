@@ -560,6 +560,7 @@ do
 end
 
 ------------------------------------------------------------------ match side
+local StadiumPlay = Hub.require("stadium_play")
 local defs = Game.data("Units")
 local Traits = Game.data("Traits")
 local STEP = 2 -- studs between sampled path points and between candidate cells
@@ -658,63 +659,8 @@ local function buildLane(pts) -- pts = Vector3 route points, enemy side first; n
     return { samples = samples, length = total, base = pts[#pts], first = pts[1] }
 end
 
--- Heaven's Stadium (update 21.6, laneless levels): workspace._arena keeps the routes as "x1,z1,x2,z2,count;..." segments and the open spawn doors as "x,z;x,z".
--- One lane per open door: start at the segment nearest the door, follow from -> to links until the base (_base_centre). Read live 2026-12-13.
-local function arenaSig()
-    local a = workspace:FindFirstChild("_arena")
-    return a and (tostring(a:GetAttribute("_routes")) .. tostring(a:GetAttribute("_open_doors")))
-end
-local function arenaLanes()
-    local a = workspace:FindFirstChild("_arena")
-    local routes, doors, base = a and a:GetAttribute("_routes"), a and a:GetAttribute("_open_doors"), a and a:GetAttribute("_base_centre")
-    if type(routes) ~= "string" or type(doors) ~= "string" or typeof(base) ~= "Vector3" then return {} end
-    local y = a:GetAttribute("_floor_y") or base.Y
-    local segs, byFrom = {}, {}
-    for seg in routes:gmatch("[^;]+") do
-        local x1, z1, x2, z2, n = seg:match("^%s*([%-%d.]+),([%-%d.]+),([%-%d.]+),([%-%d.]+),?([%-%d.]*)")
-        if x1 then
-            local s = { a = Vector2.new(tonumber(x1), tonumber(z1)), b = Vector2.new(tonumber(x2), tonumber(z2)), n = tonumber(n) or 1 }
-            table.insert(segs, s)
-            local key = ("%.0f,%.0f"):format(s.a.X, s.a.Y)
-            byFrom[key] = byFrom[key] or {}
-            table.insert(byFrom[key], s)
-        end
-    end
-    local function nextOf(pt, seen)
-        local best, bestD
-        for dx = -1, 1 do for dz = -1, 1 do
-            for _, s in byFrom[("%.0f,%.0f"):format(pt.X + dx, pt.Y + dz)] or {} do
-                local d = (s.a - pt).Magnitude
-                if not seen[s] and d <= 1.2 and (not best or s.n > best.n or (s.n == best.n and d < bestD)) then best, bestD = s, d end
-            end
-        end end
-        return best
-    end
-    local base2, out = Vector2.new(base.X, base.Z), {}
-    for door in doors:gmatch("[^;]+") do
-        local dx, dz = door:match("([%-%d.]+),([%-%d.]+)")
-        local start, startD = nil, 9
-        for _, s in segs do
-            local d = (s.a - Vector2.new(tonumber(dx), tonumber(dz))).Magnitude
-            if d < startD then start, startD = s, d end
-        end
-        if start then
-            local pts, seen, cur = { Vector3.new(start.a.X, y, start.a.Y) }, { [start] = true }, start
-            for _ = 1, 600 do
-                table.insert(pts, Vector3.new(cur.b.X, y, cur.b.Y))
-                if (cur.b - base2).Magnitude < 12 then break end
-                cur = nextOf(cur.b, seen)
-                if not cur then break end
-                seen[cur] = true
-            end
-            local lane = buildLane(pts)
-            if lane then table.insert(out, lane) end
-        end
-    end
-    return out
-end
 local function loadLanes()
-    local out = arenaLanes() -- Stadium: _BASES.pve.LANES holds one placeholder lane there, the arena routes win
+    local out = StadiumPlay.arenaLanes() -- Stadium: _BASES.pve.LANES holds one placeholder lane there, the arena routes win
     if #out > 0 then return out end
     local root = workspace:FindFirstChild("_BASES") and workspace._BASES:FindFirstChild("pve")
     root = root and root:FindFirstChild("LANES")
@@ -767,15 +713,44 @@ local rp = RaycastParams.new()
 rp.FilterType = Enum.RaycastFilterType.Include
 rp.FilterDescendantsInstances = { T }
 local cells = {} -- ix * 100003 + iz -> { pos, cls = "G" | "H" } or false
+local rays = {}
+local lastLayoutSeed, lastSeedCheck = nil, 0
+local function refreshTerrain()
+    local cur = workspace:FindFirstChild("_terrain")
+    if cur and cur ~= T then
+        T = cur
+        rp.FilterDescendantsInstances = { T }
+    end
+end
+local function currentLayoutSeed()
+    local a = workspace:FindFirstChild("_arena")
+    return a and a:GetAttribute("_layout_seed") or nil
+end
+local function clearTerrainCache()
+    refreshTerrain()
+    table.clear(cells)
+    table.clear(rays)
+    laneSig = nil
+    StadiumPlay.clearCache()
+end
+local function syncLayoutSeed()
+    lastSeedCheck = os.clock()
+    local seed = currentLayoutSeed()
+    if seed ~= lastLayoutSeed then
+        lastLayoutSeed = seed
+        clearTerrainCache()
+    end
+end
 local function cell(ix, iz, y0)
+    if os.clock() - lastSeedCheck > 0.25 then syncLayoutSeed() end
     local k = ix * 100003 + iz
     local c = cells[k]
     if c == nil then
         local r = workspace:Raycast(Vector3.new(ix * STEP, y0 + 80, iz * STEP), Vector3.new(0, -400, 0), rp)
         c = false
         if r and r.Instance.Name ~= "_donotplace" then
-            local hill = T:FindFirstChild("hill")
-            if r.Instance:IsDescendantOf(T.ground) then c = { pos = r.Position, cls = "G" }
+            local ground, hill = T:FindFirstChild("ground"), T:FindFirstChild("hill")
+            if ground and r.Instance:IsDescendantOf(ground) then c = { pos = r.Position, cls = "G" }
             elseif hill and r.Instance:IsDescendantOf(hill) then c = { pos = r.Position, cls = "H" } end
         end
         cells[k] = c
@@ -784,16 +759,16 @@ local function cell(ix, iz, y0)
 end
 
 -- Same as cell() for any point (not only the grid), used for spots next to a standing unit.
-local rays = {}
 local function ray(x, z, y0)
+    if os.clock() - lastSeedCheck > 0.25 then syncLayoutSeed() end
     local k = math.floor(x * 4 + 0.5) * 1000003 + math.floor(z * 4 + 0.5)
     local c = rays[k]
     if c == nil then
         local r = workspace:Raycast(Vector3.new(x, y0 + 80, z), Vector3.new(0, -400, 0), rp)
         c = false
         if r and r.Instance.Name ~= "_donotplace" then
-            local hill = T:FindFirstChild("hill")
-            if r.Instance:IsDescendantOf(T.ground) then c = { pos = r.Position, cls = "G", key = k }
+            local ground, hill = T:FindFirstChild("ground"), T:FindFirstChild("hill")
+            if ground and r.Instance:IsDescendantOf(ground) then c = { pos = r.Position, cls = "G", key = k }
             elseif hill and r.Instance:IsDescendantOf(hill) then c = { pos = r.Position, cls = "H", key = k } end
         end
         rays[k] = c
@@ -1029,95 +1004,46 @@ do
     end
 end
 
--- Stadium: the base and the distance from its centre at which units stand (0 = just outside the base circle: _base_keep_out + 0.8 studs).
-local function arenaRing()
-    local a = workspace:FindFirstChild("_arena")
-    local base = a and a:GetAttribute("_base_centre")
-    if typeof(base) ~= "Vector3" then return nil end
-    local ring = Hub.Stadium.cfg().ring
-    if ring <= 0 then ring = (tonumber(a:GetAttribute("_base_keep_out")) or 9) + 0.8 end
-    return base, ring
-end
+-- Bind Stadium-specific arena geometry, hills, entries, center, and arenaMove (src/stadium_play.lua).
+StadiumPlay.bind({
+    STEP = STEP,
+    FUSE_CARROT = FUSE_CARROT,
+    FUSE_VEGO = FUSE_VEGO,
+    defs = defs,
+    stad = stad,
+    getHotbar = function() return hb end,
+    myUnits = myUnits,
+    slotOf = slotOf,
+    isFarm = isFarm,
+    roleOf = roleOf,
+    hitR = hitR,
+    plannedRange = plannedRange,
+    placementCap = placementCap,
+    placeOrd = placeOrd,
+    fuseOn = fuseOn,
+    buildLane = buildLane,
+    cell = cell,
+    getTerrain = function() refreshTerrain() return T, rp end,
+    syncLayout = syncLayoutSeed,
+})
+AutoPlay.forceHill = StadiumPlay.forceHill
+AutoPlay.arenaHills = StadiumPlay.arenaHills
+AutoPlay.entryPaths = StadiumPlay.entryPaths
+AutoPlay.entryAnchors = StadiumPlay.entryAnchors
+AutoPlay.arenaMove = StadiumPlay.arenaMove
 
 -- Candidate spots for a slot, nearest first. `center` is the origin: the path point at Distance Percentage, or a saved position.
 -- Ground units may stand on ground within Ground Percentage of their range from it, hill units (and units that use either) on
 -- hills within Hill Percentage; `boost` widens both radii when nothing in the pass before passed the hitbox check. Candidates are
 -- ordered by the square spiral around the origin (the origin cell first), the same origin for every unit, so the first free cell
 -- in spiral order wins and the units grow outward in a packed square.
--- Stadium hill units (user, 2026-12-15): on the Survival map the hills lie 20-110 studs from the base, far outside the search around an entry, so a hill unit
--- never found a spot. They scan every hill cell within HILL_SCAN of the base and score it by the enemy route steps (outside the base circle, weighted by the
--- routes sharing a step) inside the unit's range: the hill that covers the most of the enemy's way is first; the usual free-spot checks then take the first
--- free one down the list. Cached per range and routes string (a scan is ~1000 raycasts the first time). AutoPlay.forceHill[unitId] = true treats a unit
--- as a hill unit (tests: a Commander can stand on hills, the game's own data says hybrid).
-local HILL_SCAN = 120
-local arenaBlocked -- defined below with the other arena checks
--- The game's own rule for a spot on a hill (PlacementCore.arena_spot_ok, hill branch): the surface is flat enough, and the hill stands >= 2.5 studs above the ground
--- at the spot and 0.5 studs around it. (Its last test, no terrain within 0.8 studs, is left to the server.)
-local groundRp
-local function hillSpotOk(pos)
-    local hill = T:FindFirstChild("hill")
-    if not hill then return false end
-    groundRp = groundRp or RaycastParams.new()
-    groundRp.FilterType, groundRp.FilterDescendantsInstances = Enum.RaycastFilterType.Include, { T.ground }
-    local top = workspace:Raycast(pos + Vector3.new(0, 3, 0), Vector3.new(0, -4, 0), rp)
-    if not top or top.Normal.Y < 0.6 or not top.Instance:IsDescendantOf(hill) then return false end
-    local floor = workspace:Raycast(top.Position, Vector3.new(0, -60, 0), groundRp)
-    if not floor or top.Position.Y - floor.Position.Y < 2.5 then return false end
-    local hillRp = RaycastParams.new()
-    hillRp.FilterType, hillRp.FilterDescendantsInstances = Enum.RaycastFilterType.Include, { hill }
-    for i = 0, 7 do
-        local a = i * math.pi / 4
-        local r = workspace:Raycast(pos + Vector3.new(math.cos(a) * 0.5, 4, math.sin(a) * 0.5), Vector3.new(0, -8, 0), hillRp)
-        if not r or r.Position.Y - floor.Position.Y < 2.5 then return false end
-    end
-    return true
-end
-local hillCache = {}
-local function arenaHills(R0)
-    local a = workspace:FindFirstChild("_arena")
-    local base, ring = arenaRing()
-    if not (a and base) then return {} end
-    local sig = tostring(a:GetAttribute("_routes"))
-    local hit = hillCache[R0]
-    if hit and hit.sig == sig then return table.clone(hit.out) end
-    local segs = {}
-    for seg in sig:gmatch("[^;]+") do
-        local x1, z1, x2, z2, n = seg:match("^%s*([%-%d.]+),([%-%d.]+),([%-%d.]+),([%-%d.]+),?([%-%d.]*)")
-        if x1 then
-            local x, z = (tonumber(x1) + tonumber(x2)) / 2, (tonumber(z1) + tonumber(z2)) / 2
-            if (x - base.X) ^ 2 + (z - base.Z) ^ 2 >= ring * ring then table.insert(segs, { x, z, tonumber(n) or 1 }) end
-        end
-    end
-    local out = {}
-    local reach2 = (R0 * 0.95) ^ 2
-    local cx, cz = math.floor(base.X / STEP + 0.5), math.floor(base.Z / STEP + 0.5)
-    local n = math.ceil(HILL_SCAN / STEP)
-    for ix = cx - n, cx + n do
-        if (ix - cx) % 12 == 0 then task.wait() end -- ~1000 raycasts + hill checks the first time: spread over frames
-        for iz = cz - n, cz + n do
-            local dx, dz = (ix - cx) * STEP, (iz - cz) * STEP
-            if dx * dx + dz * dz <= HILL_SCAN * HILL_SCAN then
-                local cl = cell(ix, iz, base.Y)
-                if cl and cl.cls == "H" and hillSpotOk(cl.pos) then
-                    local cover = 0
-                    for _, g in segs do if (g[1] - cl.pos.X) ^ 2 + (g[2] - cl.pos.Z) ^ 2 <= reach2 then cover += g[3] end end
-                    if cover > 0 then table.insert(out, { pos = cl.pos, score = cover * 100 - math.sqrt(dx * dx + dz * dz) * 0.1, cls = "H", key = ix * 100003 + iz }) end
-                end
-            end
-        end
-    end
-    table.sort(out, function(x, y) return x.score > y.score end)
-    hillCache[R0] = { sig = sig, out = out }
-    return table.clone(out)
-end
-AutoPlay.forceHill, AutoPlay.arenaHills = {}, arenaHills
-
 local function rank(slot, h, placed, center, around, boost, picked)
+    syncLayoutSeed()
     local def = h.def
     local R0 = plannedRange(slot, h)
-    if stad() and (def.hill_unit or AutoPlay.forceHill[h.id]) and roleOf(def) ~= "farm" then
-        local hills = arenaHills(R0)
-        if #hills > 0 then return hills end
+    if stad() then
+        local hills = StadiumPlay.rankHills(h, R0, placed)
+        if hills then return hills end
     end
     if roleOf(def) == "farm" then -- money units do not attack: use the longest range in the lineup so they stand with the others
         R0 = 0
@@ -1190,26 +1116,10 @@ local function rank(slot, h, placed, center, around, boost, picked)
     -- Soaring enemies only take damage from units standing on a hill (game text, and `_on_hill` in its targeting code): a hybrid unit that attacks takes a hill
     -- spot whenever one is a candidate (ground spots stay as the fallback, and the buffer reach filter below does not drop hill spots).
     local hillFirst = not picked and cfg.hybrid_hill and def.hybrid_placement and not def.hill_unit and roleOf(def) ~= "buffer" and roleOf(def) ~= "farm"
-    -- Stadium buffers (user, 2026-12-13): a spot in range of every buffer standing (each other's range: the shorter one decides) first, then the
-    -- most damage units in range, even if some are left out. Copies too.
+    local fuseVego = stad() and StadiumPlay.isFuseVego(h)
     if stad() and isBuf and #out > 0 and not picked then
-        local bufs, atk = {}, {}
-        for _, pl in placed do
-            if pl.buffer then table.insert(bufs, { pos = pl.pos, reach = math.min(R0, pl.range) * 0.95 })
-            elseif pl.attacks then table.insert(atk, pl.pos) end
-        end
-        if #bufs + #atk > 0 then
-            local function d(c, p) return (Vector3.new(c.pos.X - p.X, 0, c.pos.Z - p.Z)).Magnitude end
-            -- a score, not a filter: when the best spot is taken or blocked, the next best one is tried
-            for _, c in out do
-                local all = true
-                for _, b in bufs do if d(c, b.pos) > b.reach then all = false break end end
-                local n = 0
-                for _, p in atk do if d(c, p) <= R0 * 0.95 then n += 1 end end
-                c.score += (all and 1e9 or 0) + n * 1e7
-            end
-        end
-    elseif #anchors > 0 and #out > 0 and not hasCopy and not picked then -- a picked spot is the user's choice, not filtered -- later copies follow their first copy (it was placed inside the reach)
+        StadiumPlay.scoreBuffers(out, R0, placed)
+    elseif #anchors > 0 and #out > 0 and not hasCopy and not picked and not fuseVego then -- a picked spot is the user's choice, not filtered -- later copies follow their first copy (it was placed inside the reach)
         local best = 0
         for _, c in out do
             local n = 0
@@ -1226,52 +1136,17 @@ local function rank(slot, h, placed, center, around, boost, picked)
         end
     end
     if hillFirst then for _, c in out do if c.cls == "H" then c.score += 1e7 end end end
-    if stad() then -- units line the base circle: a spot off the ring loses 4 points per stud
-        local base, ring = arenaRing()
-        if base then
-            for _, c in out do c.score -= 4 * math.abs((Vector3.new(c.pos.X, 0, c.pos.Z) - Vector3.new(base.X, 0, base.Z)).Magnitude - ring) end
-        end
-    end
+    if stad() then StadiumPlay.scorePlacement(out, h, center) end
     table.sort(out, function(a, b) return a.score > b.score end)
     return out
 end
 
 -- Ghost check (road, bounds) plus hitbox spacing to every unit standing, planned or just placed: unit hitboxes are not
 -- reachable by the ghost query (the server refused such spots), so spacing is measured by distance.
--- Stadium: the arena lists its cover and walls as "x0,z0,x1,z1;..." rectangles and keeps a circle around the base (_base_keep_out) free; a spot inside any
--- of them is refused by the game ("Cannot place unit here!"), so it is dropped here before any call.
-local arenaGeo, arenaGeoSig
-function arenaBlocked(pos, r, hill)
-    local a = workspace:FindFirstChild("_arena")
-    if not a then return false end
-    local sig = tostring(a:GetAttribute("_cover")) .. tostring(a:GetAttribute("_walls"))
-    if sig ~= arenaGeoSig then
-        arenaGeoSig, arenaGeo = sig, {}
-        for _, attr in { "_cover", "_walls" } do
-            for rect in tostring(a:GetAttribute(attr) or ""):gmatch("[^;]+") do
-                local x0, z0, x1, z1 = rect:match("([%-%d.]+),([%-%d.]+),([%-%d.]+),([%-%d.]+)")
-                if x0 then
-                    x0, z0, x1, z1 = tonumber(x0), tonumber(z0), tonumber(x1), tonumber(z1)
-                    table.insert(arenaGeo, { math.min(x0, x1), math.min(z0, z1), math.max(x0, x1), math.max(z0, z1) })
-                end
-            end
-        end
-    end
-    for _, q in (not hill and arenaGeo or {}) do -- the game checks the cover rects for ground spots only, a hill spot has its own rule (hillSpotOk)
-        if pos.X > q[1] - r and pos.X < q[3] + r and pos.Z > q[2] - r and pos.Z < q[4] + r then return true end
-    end
-    local base = a:GetAttribute("_base_centre")
-    if typeof(base) == "Vector3" then
-        local keep = tonumber(a:GetAttribute("_base_keep_out")) or 9
-        if (Vector3.new(pos.X, 0, pos.Z) - Vector3.new(base.X, 0, base.Z)).Magnitude < keep + 0.3 then return true end -- the unit centre only has to clear the circle itself, not its own radius
-    end
-    return false
-end
-
 local function spotFree(c, h, virtual)
     if (blacklist[c.key] or 0) > os.clock() then return false end
     local r = hitR(h.def)
-    if stad() and arenaBlocked(c.pos, r, c.cls == "H") then return false end
+    if stad() and StadiumPlay.arenaBlocked(c.pos, r, c.cls == "H") then return false end
     local pk = packed()
     if touches(c.pos, r, pk) then return false end
     local m = cfg.margin
@@ -1302,222 +1177,16 @@ local function pickedSpot(h)
             end
         end
     end
+    syncLayoutSeed()
     local g = cell(math.floor(p[1] / STEP + 0.5), math.floor(p[3] / STEP + 0.5), y0)
     return g and Vector3.new(p[1], g.pos.Y, p[3]) or nil -- no ground there: the spot is skipped
 end
 
--- Where a slot's units are centered: the unit's picked spot, slot position, Middle Position (cluster tightly when the type says so), else the path point.
--- Stadium: everything stands near the base. One group per open door (units take the lanes in turn, in place order), a unique unit between the groups,
--- farm units on the side of the base away from every route. Anchors = the lane point about Stadium "ring" studs from the base; the usual packing runs around them.
--- The directions enemies reach the base from: route segments near the base are bucketed by angle (20 degrees, weighted by their route count), neighbouring
--- busy buckets form one entry. Following each door's lane does not work: at a fork the lane builder takes the busiest branch, so every door ends up on one side.
-local function arenaEntries(a, base, ring)
-    local w, sx, sz = {}, {}, {}
-    for i = 0, 17 do w[i], sx[i], sz[i] = 0, 0, 0 end
-    for seg in tostring(a:GetAttribute("_routes")):gmatch("[^;]+") do
-        local x1, z1, _, _, n = seg:match("^%s*([%-%d.]+),([%-%d.]+),([%-%d.]+),([%-%d.]+),?([%-%d.]*)")
-        if x1 then
-            n = tonumber(n) or 1
-            local dx, dz = tonumber(x1) - base.X, tonumber(z1) - base.Z
-            local d = math.sqrt(dx * dx + dz * dz)
-            if d >= ring - 4 and d <= ring + 26 and d > 0 then
-                local b = math.floor((math.deg(math.atan2(dz, dx)) % 360) / 20)
-                w[b] += n sx[b] += dx / d * n sz[b] += dz / d * n
-            end
-        end
-    end
-    local top, totx, totz = 0, 0, 0
-    for i = 0, 17 do top = math.max(top, w[i]) totx += sx[i] totz += sz[i] end
-    if top == 0 then return {} end
-    local out = {}
-    local function on(i) return w[i % 18] >= top * 0.1 end
-    for i = 0, 17 do
-        if on(i) and not on(i - 1) then
-            local gw, gx, gz, j = 0, 0, 0, i
-            while on(j) and j - i < 18 do gw += w[j % 18] gx += sx[j % 18] gz += sz[j % 18] j += 1 end
-            if gx ~= 0 or gz ~= 0 then table.insert(out, { w = gw, dir = Vector3.new(gx, 0, gz).Unit }) end
-        end
-    end
-    if #out == 0 and (totx ~= 0 or totz ~= 0) then out[1] = { w = 1, dir = Vector3.new(totx, 0, totz).Unit } end
-    table.sort(out, function(p, q) return p.w > q.w end)
-    return out
-end
-local function entryAnchors(a, base, ring)
-    local anchors = {}
-    for i, e in arenaEntries(a, base, ring) do anchors[i] = Vector3.new(base.X + e.dir.X * ring, base.Y, base.Z + e.dir.Z * ring) end
-    return anchors
-end
--- Per entry (heaviest first): the busiest route segment about `dist` studs from the base, as { pos = its middle, dir = the way enemies walk along it (towards the
--- base), w = entry weight }. Defenses go there: traps on the path, cannons beside it.
-AutoPlay.entryPaths = function(dist)
-    local a = workspace:FindFirstChild("_arena")
-    local base = a and a:GetAttribute("_base_centre")
-    if typeof(base) ~= "Vector3" then return {} end
-    local out = {}
-    for _, e in arenaEntries(a, base, 13) do
-        local best
-        for seg in tostring(a:GetAttribute("_routes")):gmatch("[^;]+") do
-            local x1, z1, x2, z2, n = seg:match("^%s*([%-%d.]+),([%-%d.]+),([%-%d.]+),([%-%d.]+),?([%-%d.]*)")
-            if x1 then
-                x1, z1, x2, z2, n = tonumber(x1), tonumber(z1), tonumber(x2), tonumber(z2), tonumber(n) or 1
-                local dx, dz = x1 - base.X, z1 - base.Z
-                local d = math.sqrt(dx * dx + dz * dz)
-                if d > 0 and (dx * e.dir.X + dz * e.dir.Z) / d > 0.85 and (x2 ~= x1 or z2 ~= z1) then
-                    local score = n * 100 - math.abs(d - dist)
-                    if not best or score > best.score then best = { score = score, x1 = x1, z1 = z1, x2 = x2, z2 = z2 } end
-                end
-            end
-        end
-        if best then
-            table.insert(out, {
-                pos = Vector3.new((best.x1 + best.x2) / 2, base.Y, (best.z1 + best.z2) / 2),
-                dir = Vector3.new(best.x2 - best.x1, 0, best.z2 - best.z1).Unit, w = e.w })
-        end
-    end
-    return out
-end
-AutoPlay.entryAnchors = function(ring) -- for checks from the executor
-    local a = workspace:FindFirstChild("_arena")
-    local base = a and a:GetAttribute("_base_centre")
-    return typeof(base) == "Vector3" and entryAnchors(a, base, ring or 13) or {}
-end
-
--- Stadium Moves (budget = LocalPlayer attribute _arena_moves, spent by arena_move_unit(unit, cframe), both from the game's client code). A damage unit is
--- worth moving when it covers less than 60% of the enemy path it would cover at the best spot on the base circle (user, 2026-12-14: after the Survival
--- funnel a Muichiro on the far side covered 16 against 80 at the gap; the old rule, "no path in range at all", never fired because every path ends at the
--- base; with upgraded ranges of 31-37 studs it still reached 44%, so 40% was too low). Buffers stay. Coverage = route steps outside the base circle within the unit's range, weighted by how many routes share each step. The worst unit goes
--- first, to a free spot by the best angle; one Move per call, a unit at most once every 30 s. Called by src/stadium.lua.
-local movedAt = {}
-AutoPlay.arenaMove = function()
-    if not (stad() and hb) then return end
-    if (tonumber(LP:GetAttribute("_arena_moves")) or 0) < 1 then return end
-    local a = workspace:FindFirstChild("_arena")
-    local base, ring = arenaRing()
-    if not (a and base) then return end
-    local function readSegs()
-        local out = {}
-        for seg in tostring(a:GetAttribute("_routes")):gmatch("[^;]+") do
-            local x1, z1, x2, z2, n = seg:match("^%s*([%-%d.]+),([%-%d.]+),([%-%d.]+),([%-%d.]+),?([%-%d.]*)")
-            if x1 then
-                local x, z = (tonumber(x1) + tonumber(x2)) / 2, (tonumber(z1) + tonumber(z2)) / 2
-                if (x - base.X) ^ 2 + (z - base.Z) ^ 2 >= ring * ring then table.insert(out, { x, z, tonumber(n) or 1 }) end
-            end
-        end
-        return out
-    end
-    local segs = readSegs()
-    if #segs == 0 then return end
-    local function cover(x, z, r)
-        local c = 0
-        for _, g in segs do if (g[1] - x) ^ 2 + (g[2] - z) ^ 2 <= r * r then c += g[3] end end
-        return c
-    end
-    local function flat(v) return Vector3.new(v.X, 0, v.Z) end
-    local units = myUnits()
-    local worst, worstRatio, worstAng, worstH, worstPos, worstR, worstBc
-    local bestFor = {} -- range -> best cover, its angle on the ring
-    for _, u in units do
-        local slot = slotOf(hb, u)
-        local h = slot and hb[slot]
-        if h and not isFarm(h.def) and not h.def.hill_unit and roleOf(h.def) ~= "buffer" and (movedAt[u] or 0) < os.clock() then
-            local r = plannedRange(slot, h)
-            if not bestFor[r] then
-                local bc, ba = 0, 0
-                for deg = 0, 355, 5 do
-                    local ang = math.rad(deg)
-                    local c = cover(base.X + math.cos(ang) * ring, base.Z + math.sin(ang) * ring, r)
-                    if c > bc then bc, ba = c, ang end
-                end
-                bestFor[r] = { bc, ba }
-            end
-            local pos = u:GetPivot().Position
-            local bc = bestFor[r][1]
-            local ratio = bc > 0 and cover(pos.X, pos.Z, r) / bc or 1
-            if ratio < 0.6 and (not worstRatio or ratio < worstRatio) then worst, worstRatio, worstAng, worstH, worstPos, worstR, worstBc = u, ratio, bestFor[r][2], h, pos, r, bc end
-        end
-    end
-    if not worst then return end
-    local h, pos = worstH, worstPos
-    -- Tries spot after spot until the game accepts one (user, 2026-12-15), and stops as soon as the move is not needed any more: the unit is gone or
-    -- moved, no Move left, or fresh routes (a wall may have changed them meanwhile) already give it 60% of its best spot.
-    movedAt[worst] = os.clock() + 30
-    local tried, refused = 0, 0
-    for k = 0, 40 do
-        if not worst.Parent or (tonumber(LP:GetAttribute("_arena_moves")) or 0) < 1 then return end
-        if tried > 0 then
-            segs = readSegs()
-            if #segs == 0 or (flat(worst:GetPivot().Position) - flat(pos)).Magnitude > 1 or cover(pos.X, pos.Z, worstR) >= 0.6 * worstBc then
-                Core.log("stadium move", h.id, "not needed any more after", tried, "tries")
-                return
-            end
-        end
-        local ang = worstAng + (k % 2 == 1 and 1 or -1) * math.ceil(k / 2) * (2.2 * hitR(h.def) / ring)
-        -- the ground point, like the game's own move (the unit's pivot is ~1.3 studs up: refused, seen live 2026-12-14)
-        local p = Vector3.new(base.X + math.cos(ang) * ring, tonumber(a:GetAttribute("_floor_y")) or base.Y, base.Z + math.sin(ang) * ring)
-        local free = not arenaBlocked(p, 0.3)
-        for _, o in myUnits() do if free and o ~= worst and (flat(o:GetPivot().Position) - flat(p)).Magnitude < 2 * hitR(h.def) then free = false end end
-        if free then
-            tried += 1
-            local ok, res = pcall(Game.invoke, "arena_move_unit", worst, CFrame.new(p, Vector3.new(base.X, p.Y, base.Z)))
-            Core.log("stadium move", h.id, ("(%.1f, %.1f) -> (%.1f, %.1f) cover %.0f%% of best try %d"):format(pos.X, pos.Z, p.X, p.Z, worstRatio * 100, tried), ok and tostring(res) or ("ERROR " .. tostring(res)))
-            if ok and res then return true end
-            refused += 1
-            task.wait(0.4)
-        end
-    end
-    Core.log("stadium move", h.id, ("no spot accepted (%d tried, cover %.0f%% of best)"):format(tried, worstRatio * 100))
-end
-
 local copyNo = 0 -- Stadium: copies of this unit already standing (set by place / planSpots before centerFor): copy k takes entry n + k, so copies spread over the entries
--- Stadium: everything near the base. One group per entry (units take the entries in turn, in place order), a unique unit between the groups, farm units on
--- the side of the base away from every entry. Anchors sit `ring` studs from the base; the usual packing runs around them.
-local function arenaCenter(slot, h, placed)
-    local a = workspace:FindFirstChild("_arena")
-    local base = a and a:GetAttribute("_base_centre")
-    if typeof(base) ~= "Vector3" then return nil end
-    local function flat(v) return Vector3.new(v.X, 0, v.Z) end
-    local _, ring = arenaRing()
-    local anchors = entryAnchors(a, base, ring)
-    if #anchors == 0 then return nil end
-    if isFarm(h.def) then
-        local sum = Vector3.zero
-        for _, p in anchors do sum += (flat(p) - flat(base)).Unit end
-        local d1 = (flat(anchors[1]) - flat(base)).Unit
-        local dir = sum.Magnitude > 0.3 and -sum.Unit or Vector3.new(-d1.Z, 0, d1.X)
-        return Vector3.new(base.X + dir.X * (ring + 3), base.Y, base.Z + dir.Z * (ring + 3))
-    end
-    -- Buffers (user, 2026-12-13): next to the buffers standing (they must be in each other's range), else where the most damage units
-    -- stand within the buffer's range; rank() then picks the exact spot. Nothing standing yet = an entry, as below.
-    if roleOf(h.def) == "buffer" and placed then
-        local R = plannedRange(slot, h) * 0.95
-        local best, bestN
-        for _, pl in placed do if pl.buffer then return pl.pos end end
-        for _, pl in placed do
-            if pl.attacks then
-                local n = 0
-                for _, q in placed do if q.attacks and not q.buffer and (flat(q.pos) - flat(pl.pos)).Magnitude <= R then n += 1 end end
-                if not bestN or n > bestN then best, bestN = pl.pos, n end
-            end
-        end
-        if best then return best end
-    end
-    if placementCap(h) == 1 and #anchors > 1 then
-        local sum = Vector3.zero
-        for _, p in anchors do sum += (flat(p) - flat(base)).Unit end
-        local d1 = (flat(anchors[1]) - flat(base)).Unit
-        local dir = sum.Magnitude > 0.3 and sum.Unit or Vector3.new(-d1.Z, 0, d1.X) -- entries opposite each other: a point between them along the ring
-        return Vector3.new(base.X + dir.X * ring, base.Y, base.Z + dir.Z * ring)
-    end
-    local n = 0 -- damage units placed before this one
-    for sl, o in hb or {} do
-        if sl ~= slot and not isFarm(o.def) and placementCap(o) ~= 1 and (placeOrd(sl) < placeOrd(slot) or (placeOrd(sl) == placeOrd(slot) and sl < slot)) then n += 1 end
-    end
-    return anchors[(n + copyNo) % #anchors + 1]
-end
-
+-- Where a slot's units are centered: Stadium arenaCenter, else the unit's picked spot, slot position, Middle Position, or path point.
 local function centerFor(slot, h, placed)
     if stad() then
-        local ok, c = pcall(arenaCenter, slot, h, placed)
+        local ok, c = pcall(StadiumPlay.arenaCenter, slot, h, placed, copyNo)
         if ok and c then return c, false end
     end
     local picked = h and pickedSpot(h)
@@ -1878,6 +1547,8 @@ function logLine(text) Core.log("autoplay " .. text) end
 -- v1 scanned 28 studs around the route, v2 scans 48; a file without the v2 marker is written again the next time the map is played.
 local SNAP_V = '{"v":2,'
 local function snapshot(force)
+    syncLayoutSeed()
+    refreshTerrain()
     local dir = Core.paths.data .. "/autoplay_maps"
     if not isfolder(dir) then makefolder(dir) end
     local path = ("%s/%s.json"):format(dir, (mapKey():gsub("%W", "_")))
@@ -1927,7 +1598,8 @@ local function snapshot(force)
 end
 -- Map Picker > Rescan This Map: scan the map you are in again.
 function AutoPlay.rescan()
-    local sig = arenaSig()
+    syncLayoutSeed()
+    local sig = StadiumPlay.arenaSig()
     if #lanes == 0 or sig ~= laneSig then lanes, laneSig = loadLanes(), sig end
     if #lanes == 0 then return false end
     snapshot(true)
@@ -1940,12 +1612,13 @@ local planOn = false
 local COLORS = { Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 170, 60), Color3.fromRGB(240, 230, 70), Color3.fromRGB(90, 220, 110), Color3.fromRGB(80, 170, 255), Color3.fromRGB(190, 110, 255) }
 -- Simulated lineup: the next free spot for every unit still to place, nothing is sent to the server.
 local function ensureReady()
+    syncLayoutSeed()
     if not hb then
         local ok, r = pcall(hotbar)
         if ok and next(r) then hb = r end
     end
     if not hb then return false end
-    local sig = arenaSig()
+    local sig = StadiumPlay.arenaSig()
     if #lanes == 0 or sig ~= laneSig then lanes, laneSig = loadLanes(), sig end -- Stadium: the routes change with walls and doors
     if not ghost then setupGhost() end
     return true
@@ -2182,7 +1855,20 @@ function AutoPlay.start()
         -- until START_HOLD seconds after GameStarted turns on; that also covers the restart of a seamless replay (GameStarted drops and rises again).
         local holdUntil = 0
         local started = workspace:FindFirstChild("_DATA") and workspace._DATA:FindFirstChild("GameStarted")
-        local function arm() if started and started.Value then holdUntil = os.clock() + START_HOLD end end
+        local wasStarted = started and started.Value or false
+        local function arm()
+            if started and started.Value then
+                holdUntil = os.clock() + START_HOLD
+                if not wasStarted then
+                    clearTerrainCache()
+                    lastLayoutSeed = currentLayoutSeed()
+                    soarSeen = false
+                end
+                wasStarted = true
+            else
+                wasStarted = false
+            end
+        end
         arm()
         local startConn = started and started.Changed:Connect(arm)
         while live() do
@@ -2191,6 +1877,9 @@ function AutoPlay.start()
                 if finished and finished.Value then status("match finished") lastProgress = os.clock() task.wait(2) return end
                 if os.clock() < holdUntil then status("match just started, waiting") lastProgress = os.clock() task.wait(0.1) return end
                 if macroOwns() then status("a stage macro is playing") lastProgress = os.clock() task.wait(1) return end
+                syncLayoutSeed()
+                local sig = StadiumPlay.arenaSig()
+                if #lanes == 0 or sig ~= laneSig then lanes, laneSig = loadLanes(), sig end
                 local units = myUnits()
                 pcall(scanSoar)
                 tryFuse(units)

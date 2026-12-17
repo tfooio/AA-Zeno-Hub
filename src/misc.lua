@@ -201,8 +201,9 @@ local function showButton(v)
 end
 ui:AddToggle("UIButton", { Text = "Display Toggle UI Button", Tooltip = "A draggable on-screen button that shows or hides this window.", Default = cfg.ui_button, Callback = function(v) cfg.ui_button = v Core.save_config() showButton(v) end })
 if cfg.ui_button then showButton(true) end
-ui:AddToggle("UINative", { Text = "Game-Style Window", Tooltip = "The hub window drawn from the game's own Settings window instead of the Obsidian one. Applies on the next reload; if it fails to build, the Obsidian window is used.", Default = Core.config.ui and Core.config.ui.native ~= false,
-    Callback = function(v) Core.config.ui = Core.config.ui or {} Core.config.ui.native = v Core.save_config() end })
+ui:AddDropdown("UITheme", { Text = "Window Theme", Values = { "Zeno Purple", "Stadium Crimson", "AA Classic Gold" }, Default = (Core.config.ui and Core.config.ui.theme) or "Zeno Purple",
+    Tooltip = "Color theme for Zeno Hub. Applies on the next reload.",
+    Callback = function(v) Core.config.ui = Core.config.ui or {} Core.config.ui.theme = v Core.save_config() end })
 ui:AddButton({ Text = "Unload Hub (double-click)", Risky = true, Tooltip = "Stops every loop and removes this window until the next teleport or run.", DoubleClick = true, Func = function() Hub.unload() end })
 
 -- Settings > Failsafe
@@ -277,16 +278,5 @@ cfgBox:AddButton({ Text = "Import Config (double-click)", Risky = true, Tooltip 
 end })
 function Misc.reset() task.defer(swap, {}) end
 cfgBox:AddButton({ Text = "Reset Script Config (double-click)", Risky = true, Tooltip = "Back to defaults (a backup is kept in hub.backup.json) and reload the hub. Your webhook URL stays.", DoubleClick = true, Func = Misc.reset })
-
--- Settings > Themes (Obsidian ThemeManager: presets, color editor, save / set as default)
-local TM = UI and UI.ThemeManager
-if TM then
-    local ok, err = pcall(function()
-        TM:SetLibrary(Library)
-        TM:SetFolder(Core.paths.root .. "/Themes")
-        TM:ApplyToTab(Tabs.Settings)
-    end)
-    if not ok then Core.log("ERROR themes:", err) end
-end
 
 return Misc

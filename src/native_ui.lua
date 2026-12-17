@@ -26,12 +26,69 @@ local T = { toggle = CFG.ToggleSetting, slider = CFG.SliderSetting, extra = CFG.
 
 local FONT = Font.new("rbxasset://fonts/families/FredokaOne.json")
 local FONT_MED = Font.new("rbxasset://fonts/families/FredokaOne.json", Enum.FontWeight.Medium)
-local C = {
-    bg = Color3.fromHex("0a0a0a"), panel = Color3.fromHex("121212"), row = Color3.fromHex("1a1a1a"), line = Color3.fromHex("1e1e1e"),
-    grey = Color3.fromHex("3c3c3c"), on = Color3.fromHex("00f058"), off = Color3.fromHex("640000"), text = Color3.new(1, 1, 1), dim = Color3.fromHex("acacac"),
-    risky = Color3.fromHex("a02020"),
-    -- Zeno purple (the launcher's): light, deep and a dark tint for fills
-    p1 = Color3.fromRGB(176, 96, 255), p2 = Color3.fromRGB(108, 36, 210), pDark = Color3.fromRGB(44, 22, 84), pLine = Color3.fromRGB(214, 170, 255),
+-- Theme presets (2026-12-16 template): Zeno Purple (default, AA Collection banner), Stadium Crimson/Gold, AA Classic Gold/Navy.
+local THEMES = {
+    ["Zeno Purple"] = {
+        bg = Color3.fromHex("0d0b14"), sidebar = Color3.fromHex("110d1b"), panel = Color3.fromHex("171225"), row = Color3.fromHex("211a33"),
+        line = Color3.fromHex("0a0810"), grey = Color3.fromHex("32284a"),
+        on = Color3.fromHex("00e858"), off = Color3.fromHex("641010"), text = Color3.new(1, 1, 1), dim = Color3.fromHex("b8b0cc"),
+        risky = Color3.fromHex("c62828"), risky1 = Color3.fromRGB(255, 82, 82), risky2 = Color3.fromRGB(183, 28, 28),
+        p1 = Color3.fromRGB(184, 107, 255), p2 = Color3.fromRGB(108, 36, 210), pDark = Color3.fromRGB(48, 22, 92), pLine = Color3.fromRGB(224, 186, 255),
+        bodyTop = Color3.fromRGB(27, 19, 43), bodyBot = Color3.fromRGB(13, 11, 20),
+        btn1 = Color3.fromRGB(92, 124, 250), btn2 = Color3.fromRGB(54, 79, 199),
+        drop1 = Color3.fromRGB(48, 40, 72), drop2 = Color3.fromRGB(26, 21, 41),
+        titleStroke = Color3.fromRGB(40, 0, 80),
+    },
+    ["Stadium Crimson"] = {
+        bg = Color3.fromHex("0c0a0e"), sidebar = Color3.fromHex("130d10"), panel = Color3.fromHex("1a1217"), row = Color3.fromHex("261a21"),
+        line = Color3.fromHex("0a0608"), grey = Color3.fromHex("442832"),
+        on = Color3.fromHex("00e858"), off = Color3.fromHex("641010"), text = Color3.new(1, 1, 1), dim = Color3.fromHex("ccb0b8"),
+        risky = Color3.fromHex("c62828"), risky1 = Color3.fromRGB(255, 82, 82), risky2 = Color3.fromRGB(183, 28, 28),
+        p1 = Color3.fromRGB(239, 68, 68), p2 = Color3.fromRGB(153, 27, 27), pDark = Color3.fromRGB(88, 16, 28), pLine = Color3.fromRGB(253, 230, 138),
+        bodyTop = Color3.fromRGB(29, 18, 22), bodyBot = Color3.fromRGB(12, 10, 14),
+        btn1 = Color3.fromRGB(245, 158, 11), btn2 = Color3.fromRGB(180, 83, 9),
+        drop1 = Color3.fromRGB(58, 36, 46), drop2 = Color3.fromRGB(30, 18, 24),
+        titleStroke = Color3.fromRGB(68, 8, 12),
+    },
+    ["AA Classic Gold"] = {
+        bg = Color3.fromHex("0a0e1a"), sidebar = Color3.fromHex("0d1324"), panel = Color3.fromHex("141d36"), row = Color3.fromHex("1d2848"),
+        line = Color3.fromHex("070a14"), grey = Color3.fromHex("2b3c68"),
+        on = Color3.fromHex("00e858"), off = Color3.fromHex("641010"), text = Color3.new(1, 1, 1), dim = Color3.fromHex("b2c0dc"),
+        risky = Color3.fromHex("c62828"), risky1 = Color3.fromRGB(255, 82, 82), risky2 = Color3.fromRGB(183, 28, 28),
+        p1 = Color3.fromRGB(250, 204, 21), p2 = Color3.fromRGB(217, 119, 6), pDark = Color3.fromRGB(29, 78, 216), pLine = Color3.fromRGB(254, 240, 138),
+        bodyTop = Color3.fromRGB(19, 27, 49), bodyBot = Color3.fromRGB(10, 14, 26),
+        btn1 = Color3.fromRGB(59, 130, 246), btn2 = Color3.fromRGB(29, 78, 216),
+        drop1 = Color3.fromRGB(38, 52, 92), drop2 = Color3.fromRGB(20, 29, 54),
+        titleStroke = Color3.fromRGB(72, 42, 0),
+    },
+}
+local themeName = (Core.config.ui and THEMES[Core.config.ui.theme]) and Core.config.ui.theme or "Zeno Purple"
+local C = THEMES[themeName]
+
+-- Verified native AA icon asset IDs (from PlayerGui.LeftUI_test.Buttons & items, 2026-12-16)
+local TAB_ICONS = {
+    ["Stadium"]      = "rbxassetid://85224815436524", -- Stadium Shop / Arena
+    ["Auto Play"]    = "rbxassetid://82634775887645", -- Play
+    ["Macro"]        = "rbxassetid://100082807370629", -- List
+    ["Dungeon"]      = "rbxassetid://116933489417523", -- Dungeon
+    ["Summer"]       = "rbxassetid://102811640779299", -- Star/Shiny
+    ["Misty"]        = "rbxassetid://134106316084943", -- Event
+    ["Halloween"]    = "rbxassetid://125056716364172", -- Event
+    ["Lobby"]        = "rbxassetid://109836798518962", -- Store/Lobby
+    ["Joiner"]       = "rbxassetid://97384838667383", -- Servers
+    ["Units"]        = "rbxassetid://117774993156931", -- Units
+    ["Game"]         = "rbxassetid://118139639656698", -- Summon/Game
+    ["Webhook"]      = "rbxassetid://102567798639802", -- Trade/Send
+    ["Misc"]         = "rbxassetid://82420156250500", -- Items
+    ["Info"]         = "rbxassetid://110817000724077", -- Search/Info
+    ["Settings"]     = "rbxassetid://85179001780358", -- Settings/Lock
+}
+-- Sidebar grouping: PLAY / EVENTS / HUB (LayoutOrder keeps tabs cleanly grouped without changing ui.lua)
+local TAB_ORDER = {
+    ["Stadium"] = 11, ["Auto Play"] = 12, ["Macro"] = 13, ["Dungeon"] = 14,
+    ["Summer"] = 21, ["Misty"] = 22, ["Halloween"] = 23,
+    ["Lobby"] = 31, ["Joiner"] = 32, ["Units"] = 33, ["Game"] = 34, ["Webhook"] = 35,
+    ["Misc"] = 36, ["Info"] = 37, ["Settings"] = 38,
 }
 
 local Library = { Options = {}, Toggles = {}, Unloaded = false, IsMobile = UIS.TouchEnabled and not UIS.KeyboardEnabled, Native = true }
@@ -55,8 +112,8 @@ local function label(parent, props)
     return new("TextLabel", props, parent)
 end
 local function strip(o, names) for _, n in names do local c = o:FindFirstChild(n) if c then c:Destroy() end end end
--- the game's signature: white text with a black outline
-local function outline(l, th) return new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = th or 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }, l) end
+-- the game's signature: white text with a black outline (returns the label for chaining)
+local function outline(l, th) new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = th or 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }, l) return l end
 local function gradient(o, a, b, rot) return new("UIGradient", { Color = ColorSequence.new(a, b), Rotation = rot or 90 }, o) end
 
 -- The game's own spring (also used for the window slide); without it the buttons simply tween.
@@ -80,7 +137,8 @@ end
 local LIST = { big = 1.02, small = 0.95, damping = 0.8 }
 
 -- ---- the window --------------------------------------------------------------------------------------------------------------------------------
-local gui = new("ScreenGui", { Name = "ZenoWindow", DisplayOrder = 12, ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, IgnoreGuiInset = false, Enabled = false }, PG)
+-- DisplayOrder 105: above AA's Minimap (99), GUIFX (100), MessageGui (101) so warnings/skulls don't draw over Zeno Hub, below NotificationWindows (1000).
+local gui = new("ScreenGui", { Name = "ZenoWindow", DisplayOrder = 105, ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, IgnoreGuiInset = false, Enabled = false }, PG)
 Library.ScreenGui = gui
 
 local SIZE = Vector2.new(880, 580)
@@ -125,12 +183,12 @@ pcall(function()
     banner.Name, banner.ZIndex = "ZenoBanner", 0
     banner.AnchorPoint, banner.Position, banner.Size = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.02), UDim2.fromScale(1.02, 0.175)
     local ttl = banner.Title
-    ttl.Visible, ttl.Text, ttl.AnchorPoint, ttl.Position, ttl.Size = true, "Zeno Hub", Vector2.new(0, 0.5), UDim2.fromScale(0.07, 0.5), UDim2.fromScale(0.4, 0.6)
+    ttl.Visible, ttl.Text, ttl.AnchorPoint, ttl.Position, ttl.Size = true, "Zeno Hub", Vector2.new(0, 0.5), UDim2.fromScale(0.055, 0.5), UDim2.fromScale(0.35, 0.6)
     ttl.TextXAlignment = Enum.TextXAlignment.Left
     local ts = ttl:FindFirstChildWhichIsA("UIStroke")
-    if ts then ts.Color = Color3.fromRGB(40, 0, 80) end
+    if ts then ts.Color = C.titleStroke end
     if banner:FindFirstChild("TitleImage") then banner.TitleImage.Visible = false end
-    -- gold -> purple: the banner's own gradient, its glow strip and the halftone overlay
+    -- gold -> theme color: the banner's own gradient, its glow strip and the halftone overlay
     banner.ImageColor3 = Color3.new(1, 1, 1) -- the image is tinted yellow in the game and would turn purple to brown
     local bg = banner:FindFirstChildWhichIsA("UIGradient")
     if bg then bg.Color = ColorSequence.new(C.p1, C.p2) end
@@ -143,15 +201,44 @@ pcall(function()
     local ht = banner:FindFirstChild("BannerDecoHT")
     local hg = ht and ht:FindFirstChildWhichIsA("UIGradient")
     if hg then hg.Color = ColorSequence.new(Color3.new(1, 1, 1)) end
+    -- Docked live status pill in the banner's right half (clean, never collides with title)
+    local statPill = new("Frame", { Name = "StatusPill", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -68, 0.52, 0), Size = UDim2.fromOffset(300, 30),
+        BackgroundColor3 = Color3.fromRGB(10, 8, 16), BackgroundTransparency = 0.25, BorderSizePixel = 0, ZIndex = 4 }, banner)
+    corner(statPill, 10) stroke(statPill, Color3.new(0, 0, 0), 2)
+    local dot = new("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.fromOffset(9, 9), BackgroundColor3 = C.on, BorderSizePixel = 0, ZIndex = 5 }, statPill)
+    corner(dot, 9) stroke(dot, Color3.new(0, 0, 0), 1.5)
+    local statLbl = outline(label(statPill, { Name = "Text", Position = UDim2.fromOffset(25, 0), Size = UDim2.new(1, -32, 1, 0), Text = "Zeno Hub • " .. (Hub.mode == "lobby" and "Lobby" or "Match"),
+        TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 5 }), 1.2)
+    task.spawn(function()
+        while alive() and not Library.Unloaded do
+            pcall(function()
+                if Hub.mode == "lobby" then
+                    local a = Hub.Game and Hub.Game.loader and Hub.Game.loader().IsArenaLobby
+                    statLbl.Text = (a and "Stadium Lobby" or "Main Lobby") .. "  •  Ready"
+                else
+                    local w = workspace:FindFirstChild("_wave_num")
+                    local wn = w and w.Value or 0
+                    local a = workspace:FindFirstChild("_arena")
+                    if a then
+                        local mv = tonumber(LP:GetAttribute("_arena_moves")) or 0
+                        statLbl.Text = ("Stadium  •  Wave %d  •  %d Moves"):format(wn, mv)
+                    else
+                        statLbl.Text = ("In Match  •  Wave %d"):format(wn)
+                    end
+                end
+            end)
+            task.wait(2)
+        end
+    end)
     banner.Parent = shell
     shell.Title.Title.Visible = false
     shell.Title.BackgroundTransparency = 1
     -- the red X sits on the banner's right end; the body starts below the banner
     shell.Title.Close.Position = UDim2.new(1.0, 6, 0.5, -4)
     inner.Position, inner.Size = UDim2.fromScale(0.5, 0.565), UDim2.fromScale(0.95, 0.85)
-    -- a faint purple fade from the top of the body instead of flat black
+    -- themed body gradient instead of flat black
     inner.BackgroundColor3 = Color3.new(1, 1, 1)
-    gradient(inner, Color3.fromRGB(30, 18, 54), Color3.fromRGB(10, 10, 14), 90)
+    gradient(inner, C.bodyTop, C.bodyBot, 90)
 end)
 
 -- The game's own button animation (GUIService.setup_button_full): UIScale 1.05 on hover, 0.85 on press, spring back. Its logic lives in client
@@ -195,12 +282,16 @@ local function toContent(p) return (p - content.AbsolutePosition) / scale.Scale 
 
 -- The window is not draggable (like the game's own windows); fitWindow keeps it centered.
 
-local sidebar = new("ScrollingFrame", { Name = "Tabs", BackgroundColor3 = C.bg, BorderSizePixel = 0, Size = UDim2.new(0, 150, 1, -10), Position = UDim2.fromOffset(5, 5),
+local sidebar = new("ScrollingFrame", { Name = "Tabs", BackgroundColor3 = C.sidebar, BorderSizePixel = 0, Size = UDim2.new(0, 160, 1, -10), Position = UDim2.fromOffset(5, 5),
     ScrollBarThickness = 3, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.Y }, content)
-corner(sidebar, 10)
-new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, sidebar)
+corner(sidebar, 10) stroke(sidebar, Color3.new(0, 0, 0), 2)
+new("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, sidebar)
 new("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, sidebar)
-local body = new("Frame", { Name = "Body", BackgroundTransparency = 1, Size = UDim2.new(1, -165, 1, -10), Position = UDim2.fromOffset(160, 5) }, content)
+for _, grp in { { 10, "PLAY" }, { 20, "EVENTS" }, { 30, "HUB" } } do
+    local hdr = label(sidebar, { LayoutOrder = grp[1], Size = UDim2.new(1, 0, 0, 16), Text = grp[2], TextSize = 11, TextColor3 = C.pLine, TextXAlignment = Enum.TextXAlignment.Left })
+    new("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingTop = UDim.new(0, grp[1] > 10 and 3 or 0) }, hdr)
+end
+local body = new("Frame", { Name = "Body", BackgroundTransparency = 1, Size = UDim2.new(1, -175, 1, -10), Position = UDim2.fromOffset(170, 5) }, content)
 
 -- ---- tooltip (one shared label that follows the pointer) --------------------------------------------------------------------------------------------
 local tip = new("TextLabel", { Visible = false, ZIndex = 200, BackgroundColor3 = C.bg, TextColor3 = C.text, FontFace = FONT_MED, TextSize = 13, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.XY,
@@ -227,11 +318,16 @@ local function baseRow(tpl, box, text)
     local r = tpl:Clone()
     strip(r, { "UIAspectRatioConstraint", "Desc" })
     r.AnchorPoint, r.Position, r.Size = Vector2.zero, UDim2.new(), UDim2.new(1, 0, 0, ROW_H)
+    r.BackgroundColor3 = C.row
+    r.BackgroundTransparency = 0
+    for _, st in r:GetChildren() do if st:IsA("UIStroke") then st:Destroy() end end
+    corner(r, 8) stroke(r, Color3.fromRGB(8, 6, 12), 1.5)
     r.LayoutOrder = box:_order()
     local t = r.Title
     t.AnchorPoint, t.Position, t.Size = Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), UDim2.new(0.55, -10, 1, -6)
     t.Text, t.TextScaled, t.TextWrapped, t.TextXAlignment = text or "", true, true, Enum.TextXAlignment.Left
-    new("UITextSizeConstraint", { MaxTextSize = 16, MinTextSize = 8 }, t)
+    outline(t, 1.2)
+    new("UITextSizeConstraint", { MaxTextSize = 15, MinTextSize = 8 }, t)
     r.Parent = box.Body
     return r
 end
@@ -262,13 +358,20 @@ local function addToggle(box, id, o)
     local row = baseRow(T.toggle, box, o.Text)
     local btn = row.SettingButton
     local knob = btn.ImageButtonCircle
-    btn.AnchorPoint, btn.Position, btn.Size = Vector2.new(1, 0.5), UDim2.new(1, -10, 0.5, 0), UDim2.fromOffset(40, 20)
+    btn.AnchorPoint, btn.Position, btn.Size = Vector2.new(1, 0.5), UDim2.new(1, -10, 0.5, 0), UDim2.fromOffset(42, 22)
+    stroke(btn, Color3.new(0, 0, 0), 2)
     knob.AnchorPoint, knob.Size = Vector2.new(0.5, 0.5), UDim2.fromOffset(16, 16)
+    stroke(knob, Color3.new(0, 0, 0), 1.5)
+    local tGlow = new("Frame", { Name = "Glow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 6, 1, 6),
+        BackgroundColor3 = C.on, BackgroundTransparency = 0.72, BorderSizePixel = 0, ZIndex = 0, Visible = false }, btn)
+    corner(tGlow, 12)
     local obj = common({ Type = "Toggle", Value = false, Text = o.Text, _cb = o.Callback }, row)
     local function draw(instant)
         local on = obj.Value
-        local pos = on and UDim2.new(1, -10, 0.5, 0) or UDim2.new(0, 10, 0.5, 0)
+        local pos = on and UDim2.new(1, -11, 0.5, 0) or UDim2.new(0, 11, 0.5, 0)
         if o.Risky and on then btn.BackgroundColor3 = C.risky else btn.BackgroundColor3 = on and C.on or C.off end
+        tGlow.Visible = on
+        tGlow.BackgroundColor3 = (o.Risky and on) and C.risky or C.on
         knob.BackgroundColor3 = on and C.text or Color3.fromHex("a0a0a0")
         if instant then knob.Position = pos else TS:Create(knob, TweenInfo.new(0.12), { Position = pos }):Play() end
     end
@@ -376,10 +479,11 @@ local function addDropdown(box, id, o)
     local btn = row.SettingButton
     btn.AnchorPoint, btn.Position, btn.Size = Vector2.new(1, 0.5), UDim2.new(1, -8, 0.5, 0), UDim2.new(0.45, 0, 1, -8)
     strip(btn, { "Click" })
-    btn.BackgroundColor3 = C.grey
-    corner(btn, 6)
-    local txt = label(btn, { Size = UDim2.new(1, -22, 1, 0), Position = UDim2.fromOffset(8, 0), TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd })
-    label(btn, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.fromOffset(12, 12), Text = "v", TextSize = 11, TextColor3 = C.dim })
+    btn.BackgroundColor3 = Color3.new(1, 1, 1)
+    corner(btn, 7) stroke(btn, Color3.new(0, 0, 0), 2) gradient(btn, C.drop1, C.drop2, 90)
+    new("Frame", { BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.85, BorderSizePixel = 0, Size = UDim2.new(1, -4, 0, 2), Position = UDim2.fromOffset(2, 1), ZIndex = 2 }, btn)
+    local txt = outline(label(btn, { Size = UDim2.new(1, -22, 1, 0), Position = UDim2.fromOffset(8, 0), TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 }), 1.1)
+    label(btn, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.fromOffset(12, 12), Text = "v", TextSize = 11, TextColor3 = C.pLine, ZIndex = 3 })
     local obj = common({ Type = "Dropdown", Values = o.Values or {}, Multi = o.Multi and true or false, Text = o.Text, _cb = o.Callback, AllowNull = o.AllowNull }, row)
     obj.Value = obj.Multi and {} or nil
 
@@ -542,6 +646,8 @@ local function addButton(box, a, b)
     local o = type(a) == "table" and a or { Text = a, Func = b }
     local row = T.extra:Clone()
     strip(row, { "UIAspectRatioConstraint", "Desc", "SettingButton", "Title" })
+    row.BackgroundTransparency = 1
+    for _, st in row:GetChildren() do if st:IsA("UIStroke") then st:Destroy() end end
     row.AnchorPoint, row.Position, row.Size, row.LayoutOrder, row.Parent = Vector2.zero, UDim2.new(), UDim2.new(1, 0, 0, ROW_H), box:_order(), box.Body
     local row2
     local holder = new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, row)
@@ -551,10 +657,14 @@ local function addButton(box, a, b)
     local count = 0
     local function make(spec)
         count += 1
-        local bt = new("TextButton", { LayoutOrder = count, AutoButtonColor = true, Text = spec.Text, TextColor3 = C.text, FontFace = FONT, TextSize = 14, TextScaled = true,
-            BackgroundColor3 = spec.Risky and C.risky or C.grey, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0) }, holder)
-        new("UITextSizeConstraint", { MaxTextSize = 15, MinTextSize = 8 }, bt)
-        corner(bt, 6)
+        local bt = new("TextButton", { LayoutOrder = count, AutoButtonColor = false, Text = "", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0) }, holder)
+        local fill = new("Frame", { Name = "Fill", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 1 }, bt)
+        corner(fill, 7) stroke(fill, Color3.new(0, 0, 0), 2)
+        gradient(fill, spec.Risky and C.risky1 or C.btn1, spec.Risky and C.risky2 or C.btn2, 90)
+        -- AA glossy top specular highlight
+        new("Frame", { BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.72, BorderSizePixel = 0, Size = UDim2.new(1, -6, 0, 2), Position = UDim2.fromOffset(3, 1), ZIndex = 2 }, fill)
+        local lbl = outline(label(bt, { Name = "Label", Size = UDim2.new(1, -8, 1, -2), Position = UDim2.fromOffset(4, 1), Text = spec.Text, TextSize = 14, TextScaled = true, ZIndex = 3 }), 1.3)
+        new("UITextSizeConstraint", { MaxTextSize = 15, MinTextSize = 8 }, lbl)
         bounce(bt, LIST)
         hint(bt, spec.Tooltip)
         local armed
@@ -562,21 +672,22 @@ local function addButton(box, a, b)
             if spec.DoubleClick then
                 if not armed then
                     armed = true
-                    local was = bt.Text
-                    bt.Text = "Click Again"
-                    task.delay(2, function() if armed then armed = nil bt.Text = was end end)
+                    local was = lbl.Text
+                    lbl.Text = "Click Again"
+                    task.delay(2, function() if armed then armed = nil lbl.Text = was end end)
                     return
                 end
                 armed = nil
-                bt.Text = spec.Text
+                lbl.Text = spec.Text
             end
             local fn = spec.Func or spec.Callback
             if fn then task.spawn(fn) end
         end)
-        return bt
+        return bt, lbl
     end
-    obj.Button = make(o)
-    function obj:SetText(t) obj.Button.Text = t end
+    local bt0, lbl0 = make(o)
+    obj.Button = bt0
+    function obj:SetText(t) lbl0.Text = t end
     function obj:SetVisible(v) row.Visible = v and true or false box:_fit() end
     function obj:AddButton(a2, b2)
         local s2 = type(a2) == "table" and a2 or { Text = a2, Func = b2 }
@@ -664,15 +775,16 @@ end
 
 local function newGroupbox(side, name, tab)
     local holder = new("Frame", { Name = name, BackgroundColor3 = C.panel, Size = UDim2.new(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 0 }, side)
-    corner(holder, 10) stroke(holder, Color3.fromRGB(58, 40, 96))
-    new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }, holder)
+    corner(holder, 10) stroke(holder, Color3.new(0, 0, 0), 2)
+    new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 3) }, holder)
     new("UIPadding", { PaddingBottom = UDim.new(0, 6) }, holder)
     local head = new("TextButton", { LayoutOrder = 1, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30) }, holder)
-    -- a purple header strip like the game's banners (the gradient sits on its own frame: on the label it would tint the text)
+    -- themed AA banner header strip with crisp black border and subtle top sheen
     local strip_ = new("Frame", { Name = "Fill", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.new(1, -8, 1, -4), Position = UDim2.fromOffset(4, 2), ZIndex = 1 }, head)
-    corner(strip_, 8) gradient(strip_, C.p2, C.pDark, 0)
-    outline(label(head, { Size = UDim2.fromScale(1, 1), Text = name, TextSize = 18, ZIndex = 2 }), 1.5)
-    local arrow = label(head, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(14, 14), Text = "v", TextSize = 12, TextColor3 = C.text, ZIndex = 2 })
+    corner(strip_, 8) stroke(strip_, Color3.new(0, 0, 0), 1.5) gradient(strip_, C.p1, C.p2, 90)
+    new("Frame", { BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.78, BorderSizePixel = 0, Size = UDim2.new(1, -6, 0, 2), Position = UDim2.fromOffset(3, 1), ZIndex = 2 }, strip_)
+    outline(label(head, { Size = UDim2.fromScale(1, 1), Text = name, TextSize = 16, ZIndex = 2 }), 1.5)
+    local arrow = outline(label(head, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(14, 14), Text = "v", TextSize = 12, TextColor3 = C.text, ZIndex = 2 }), 1.2)
     local scroll = new("ScrollingFrame", { LayoutOrder = 2, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 0), ScrollBarThickness = 3, CanvasSize = UDim2.new(),
         AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y }, holder)
     local list = new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, scroll)
@@ -759,23 +871,29 @@ local function showTab(t)
     for _, x in Window.Tabs do
         local on = x == t
         x.Frame.Visible = on
-        x._grad.Color = on and ColorSequence.new(C.p1, C.p2) or ColorSequence.new(C.row, Color3.fromRGB(12, 12, 16))
-        x._stroke.Color = on and C.pLine or C.line
-        x._stroke.Thickness = on and 2 or 1
+        x._grad.Color = on and ColorSequence.new(C.p1, C.p2) or ColorSequence.new(C.row, C.sidebar)
+        x._stroke.Color = on and C.pLine or Color3.new(0, 0, 0)
+        x._stroke.Thickness = on and 2 or 1.5
         if on and tabGlow then tabGlow.Parent = x.Button end
     end
     closePopup()
 end
 
 function Window:AddTab(name, icon)
-    -- a gradient would tint the button's own text, so the fill is a frame behind a label of its own
-    local btn = new("TextButton", { LayoutOrder = #Window.Tabs + 1, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 34), BorderSizePixel = 0 }, sidebar)
+    -- a gradient would tint the button's own text, so the fill is a frame behind a label + native AA icon
+    local btn = new("TextButton", { LayoutOrder = TAB_ORDER[name] or (50 + #Window.Tabs), Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30), BorderSizePixel = 0 }, sidebar)
     bounce(btn, LIST)
     local fill = new("Frame", { Name = "Fill", BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 1 }, btn)
     corner(fill, 8)
     local st = stroke(fill, C.line)
-    local grad = gradient(fill, C.row, Color3.fromRGB(12, 12, 16), 90)
-    outline(label(btn, { Name = "Text", Text = name, TextSize = 16, Size = UDim2.fromScale(1, 1), ZIndex = 2 }), 1.5)
+    local grad = gradient(fill, C.row, C.sidebar, 90)
+    local img = TAB_ICONS[name]
+    if img then
+        new("ImageLabel", { Name = "Icon", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0.5, 0), Size = UDim2.fromOffset(18, 18),
+            Image = img, ScaleType = Enum.ScaleType.Fit, ZIndex = 2 }, btn)
+    end
+    outline(label(btn, { Name = "Text", Text = name, TextSize = 14, Position = UDim2.fromOffset(img and 30 or 8, 0), Size = UDim2.new(1, img and -34 or -12, 1, 0),
+        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 2 }), 1.3)
     local frame = new("Frame", { Name = name, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false }, body)
     local function side(x)
         local s = new("ScrollingFrame", { Name = x, BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.new(x == "Left" and 0 or 0.5, x == "Left" and 0 or 3, 0, 0), Size = UDim2.new(0.5, -3, 1, 0),
@@ -855,7 +973,7 @@ function Library:Notify(a, b)
 end
 -- a separate always-on gui for toasts so they show with the window closed
 do
-    local tg = new("ScreenGui", { Name = "ZenoToasts", DisplayOrder = 13, ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, PG)
+    local tg = new("ScreenGui", { Name = "ZenoToasts", DisplayOrder = 106, ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, PG)
     toasts.Parent = tg
     Library._toastGui = tg
 end

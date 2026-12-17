@@ -9,7 +9,7 @@ local env = getgenv()
 
 local cfg = Core.config.stadium or {}
 Core.config.stadium = cfg
-for k, v in { on = false, mode = "Climb", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0, defenses = true, upgrade_one = false, boosts = false, walls = true, moves = true, funnel = true, hordeWave = 0, hordeThen = "No", buyWalls = false, buyMax = 20000, group = "", lastHosted = 0, regroupAt = 0 } do
+for k, v in { on = false, mode = "Climb", highest = true, floor = 1, upgrade = true, method = "Cheapest first (farms first)", ring = 0, defenses = true, upgrade_one = false, boosts = false, walls = true, repairWalls = true, wallReserve = 1, charm = true, heal = false, moves = true, funnel = true, hordeWave = 0, hordeThen = "No", buyWalls = false, buyMax = 20000, group = "", lastHosted = 0, regroupAt = 0 } do
     if cfg[k] == nil then cfg[k] = v end
 end
 
@@ -26,8 +26,28 @@ local function alive() return env.ZenoHub == Hub end
 local function log(...) Core.log("stadium", ...) end
 local function inArena() return Hub.mode == "match" and workspace:FindFirstChild("_arena") ~= nil end
 
--- True while the switch is on and we stand in a Stadium match: read by src/match.lua and src/autoplay.lua.
-function Stadium.piloting() return cfg.on and inArena() end
+-- Group Survival: true when the local player's base in workspace._arena.live_bases has fallen (verified from n_bf068c983ccf _own_arena_base_standing).
+function Stadium.knockedOut()
+    if not inArena() then return false end
+    local data = workspace:FindFirstChild("_DATA")
+    local started = data and data:FindFirstChild("GameStarted")
+    local finished = data and data:FindFirstChild("GameFinished")
+    if not (started and started.Value) or (finished and finished.Value) then return false end
+    local a = workspace:FindFirstChild("_arena")
+    local lb = a and a:FindFirstChild("live_bases")
+    if not lb then return false end
+    local children = lb:GetChildren()
+    if #children == 0 then return false end
+    for _, child in children do
+        if child:GetAttribute("_owner") == LP.UserId then
+            local hum = child:FindFirstChildWhichIsA("Humanoid", true)
+            return hum ~= nil and hum.Health <= 0
+        end
+    end
+    return true
+end
+-- True while the switch is on, we stand in a Stadium match, and our base is still standing: read by src/match.lua and src/autoplay.lua.
+function Stadium.piloting() return cfg.on and inArena() and not Stadium.knockedOut() end
 -- Own settings and placement apply in a Stadium match when the switch is on or Show Plan is previewing them (src/autoplay.lua).
 local planOn = false
 function Stadium.profile() return inArena() and (cfg.on or planOn) end
@@ -46,15 +66,20 @@ local KINDS = {
     arena_air_cannon = { 14, 5, true }, arena_gum_cannon = { 14, -5, true }, arena_lighthouse = { 9, 6, true },
 }
 local RANK = { arena_mine = 1, arena_barricade = 2, arena_air_cannon = 3, arena_gum_cannon = 4, arena_lighthouse = 5 }
-local function defenseSession()
+local function guiService()
     local ok, svc = pcall(Game.loader().load_client_service, script, "GUIService")
-    return ok and svc and svc.session or nil
+    return ok and svc or nil
+end
+local function defenseSession()
+    local svc = guiService()
+    return svc and svc.session or nil
 end
 local function axis(v) -- a direction rounded to the nearest of the four axes
     if math.abs(v.X) >= math.abs(v.Z) then return Vector3.new(v.X >= 0 and 1 or -1, 0, 0) end
     return Vector3.new(0, 0, v.Z >= 0 and 1 or -1)
 end
 local nextTry, never = {}, {}
+local defensesBusy, matchLoadedAt = false, os.clock()
 -- The game's own rules for a Defense spot (PlacementCore.grid_snap / decoy_spot_ok): the centre snaps to a 4 stud grid anchored on the base centre; the 4 stud
 -- square must not touch a cover or wall rectangle; at least _decoy_base_gap (the Crusader Decoy) or _defense_base_gap (the others) from the base; at least
 -- _decoy_door_gap from every spawn door part. Checked here too so only legal cells are sent.
@@ -103,6 +128,16 @@ local function defenseSpots(a, d, count, keep)
     table.sort(cells, function(u, v) return u.dist < v.dist end)
     return { table.unpack(cells, 1, 6) }
 end
+local function hasPendingDefenses()
+    local s = defenseSession()
+    if not (cfg.defenses and s and type(s.defense_units) == "table") then return false end
+    for _, d in s.defense_units do
+        if KINDS[d.item_id] and not never[d.item_id] and d.unit_uuid and (d.item_used or 0) < (d.item_cap or 1) and (d.d or 1) > 0 and (nextTry[d.unit_uuid] or 0) < os.clock() then
+            return true
+        end
+    end
+    return false
+end
 local function placeDefenses()
     local a, s = workspace:FindFirstChild("_arena"), defenseSession()
     local AP = Hub.AutoPlay
@@ -114,26 +149,94 @@ local function placeDefenses()
     for _, d in s.defense_units do
         if KINDS[d.item_id] and not never[d.item_id] and d.unit_uuid and (d.item_used or 0) < (d.item_cap or 1) and (d.d or 1) > 0 and (nextTry[d.unit_uuid] or 0) < os.clock() then table.insert(list, d) end
     end
+    if #list == 0 then return end
     table.sort(list, function(x, y) return RANK[x.item_id] < RANK[y.item_id] end)
-    for _, d in list do
-        local done
-        for _, c in defenseSpots(a, d, #paths, keep) do
-            lastMsg = nil
-            local ok, res = pcall(Game.invoke, "spawn_unit", d.unit_uuid, CFrame.lookAt(c.pos, c.pos + c.look))
-            if ok and res == true then
-                log("defense placed", d.item_id, ("at (%.1f, %.1f) facing (%d, %d)"):format(c.pos.X, c.pos.Z, c.look.X, c.look.Z))
-                done = true
-                break
+    defensesBusy = true
+    local okAll, errAll = xpcall(function()
+        for _, d in list do
+            if not alive() or Stadium.knockedOut() then break end
+            local done
+            for _, c in defenseSpots(a, d, #paths, keep) do
+                lastMsg = nil
+                local ok, res = pcall(Game.invoke, "spawn_unit", d.unit_uuid, CFrame.lookAt(c.pos, c.pos + c.look))
+                if ok and res == true then
+                    log("defense placed", d.item_id, ("at (%.1f, %.1f) facing (%d, %d)"):format(c.pos.X, c.pos.Z, c.look.X, c.look.Z))
+                    done = true
+                    break
+                end
+                if lastMsg and os.clock() - lastMsgAt < 1 then
+                    log("defense refused", d.item_id, lastMsg)
+                    if lastMsg:find("can't be placed in") then never[d.item_id] = true break end
+                end
+                task.wait(0.3)
             end
-            if lastMsg and os.clock() - lastMsgAt < 1 then
-                log("defense refused", d.item_id, lastMsg)
-                if lastMsg:find("can't be placed in") then never[d.item_id] = true break end
-            end
-            task.wait(0.3)
+            if not done then nextTry[d.unit_uuid] = os.clock() + 15 end
+            task.wait(1)
         end
-        if not done then nextTry[d.unit_uuid] = os.clock() + 15 end
-        task.wait(1)
+    end, debug.traceback)
+    defensesBusy = false
+    if not okAll then error(errAll) end
+end
+
+-- Auto Use Active Charm (verified from n_7c5d0c3b607c & n_706915b0de3e): equipped active charms (e.g. arena_clockwork_round) are cast via
+-- use_arena_charm_active(item_id); cooldown ready timestamps (server time) live in GUIService._arena_charm_ready[item_id] from s2c arena_charm_cooldown.
+local charmNext = {}
+local function useActiveCharms()
+    local svc = guiService()
+    local s = svc and svc.session
+    if not (svc and s) then return end
+    local activeIds = {}
+    local panel = svc.arena_charms_panel_ui
+    local activeMap = (panel and type(panel.ACTIVE_CHARMS) == "table") and panel.ACTIVE_CHARMS or { arena_clockwork_round = true }
+    if panel and type(panel.slots) == "table" then
+        for _, slot in panel.slots do
+            local aid = typeof(slot) == "Instance" and slot:GetAttribute("_active_id")
+            if type(aid) == "string" and aid ~= "" then activeIds[aid] = true end
+        end
     end
+    local okCore, core = pcall(Game.loader().load_core_service, script, "HeavensArenaCore")
+    local pd = s.profile_data or Game.profile()
+    if okCore and core and pd and pd._heavens_arena and s.inventory then
+        local okEq, eq = pcall(core.equipped, pd._heavens_arena, s.inventory)
+        for _, uuid in okEq and type(eq) == "table" and eq or {} do
+            local okItem, item = pcall(core.charm_item, s.inventory, uuid)
+            if okItem and type(item) == "table" and activeMap[item.item_id] then activeIds[item.item_id] = true end
+        end
+    end
+    local readyMap = svc._arena_charm_ready or {}
+    local nowSrv, nowClk = workspace:GetServerTimeNow(), os.clock()
+    for aid in activeIds do
+        local readyAt = tonumber(readyMap[aid]) or 0
+        if nowSrv >= readyAt and nowClk >= (charmNext[aid] or 0) then
+            charmNext[aid] = nowClk + 5
+            local ok, res = pcall(Game.invoke, "use_arena_charm_active", aid)
+            log("charm active", aid, ok and tostring(res) or ("ERROR " .. tostring(res)))
+        end
+    end
+end
+
+-- Auto Heal (Texture Gum, verified from n_171dc8a0affe & n_50b1be4e874d): HeavensArenaCore.read(_heavens_arena) -> floor, hp, t, max_hp;
+-- item id GameplaySettings.HEAVENS_ARENA.heal_item ("arena_stretchy_band"); remote use_arena_heal() with no args (allowed in lobby, before Wave 1, or after match).
+local healNext = 0
+local function autoHeal()
+    if not cfg.heal or os.clock() < healNext then return false end
+    local s = defenseSession()
+    local pd = (s and s.profile_data) or Game.profile()
+    local data = pd and pd._heavens_arena
+    if not data then return false end
+    local okCore, core = pcall(Game.loader().load_core_service, script, "HeavensArenaCore")
+    if not (okCore and core) then return false end
+    local _, hp, _, maxHp = core.read(data)
+    if not (tonumber(hp) and tonumber(maxHp) and math.ceil(hp) < maxHp) then return false end
+    local okGs, gs = pcall(Game.data, "GameplaySettings")
+    local healItem = (okGs and gs and gs.HEAVENS_ARENA and gs.HEAVENS_ARENA.heal_item) or "arena_stretchy_band"
+    local inv = s and s.inventory
+    local count = inv and (inv:get_number_of_owned_item(healItem) or 0) or 0
+    if count <= 0 then return false end
+    healNext = os.clock() + 2.5
+    local ok, res = pcall(Game.invoke, "use_arena_heal")
+    log("heal", ("%d/%d"):format(math.ceil(hp), maxHp), "gum", count, ok and tostring(res) or ("ERROR " .. tostring(res)))
+    return ok and res ~= false
 end
 -- Results screen "Boost Your Rewards!": the game refuses Next Floor / Replay until Use Boosts or Don't Use is sent (seen live 2026-12-13: every replay
 -- vote fell through to the lobby). Same calls as the window's buttons: claim_arena_boosts(buckets, teacups) with up to max_boosts each (12), or (0, 0);
@@ -186,11 +289,11 @@ local function replaceWalls()
     local PC = placementCore()
     if not (a and t and PC) then return end
     local y = tonumber(a:GetAttribute("_floor_y")) or 0
-    local alive = {}
+    local aliveWalls = {}
     for _, m in t:GetChildren() do
         local box, hp = wallKey(m), m:FindFirstChild("hp")
-        if m:IsA("Model") and type(box) == "string" and m:GetAttribute("_base") and hp then
-            if hp.Value > 0 then alive[box] = true end
+        if m:IsA("Model") and type(box) == "string" and hp and hp:IsA("NumberValue") and (m:GetAttribute("_base") or type(hp:GetAttribute("max")) == "number") then
+            if hp.Value > 0 then aliveWalls[box] = true end
             if not wallSpots[box] then
                 local x0, z0, x1, z1 = box:match("([^,]+),([^,]+),([^,]+),([^,]+)")
                 x0, z0, x1, z1 = tonumber(x0), tonumber(z0), tonumber(x1), tonumber(z1)
@@ -203,10 +306,10 @@ local function replaceWalls()
         end
     end
     -- Survival has no wall models: its walls are only the arena's _walls rects (read live 2026-12-14), a broken one drops out of the list.
-    if not next(alive) then
+    if not next(aliveWalls) then
         for _, r in Funnel.rects(a:GetAttribute("_walls")) do
             local box = ("%.2f,%.2f,%.2f,%.2f"):format(r[1], r[2], r[3], r[4])
-            alive[box] = true
+            aliveWalls[box] = true
             if not wallSpots[box] then
                 local along = math.abs(r[3] - r[1]) >= math.abs(r[4] - r[2]) and "x" or "z"
                 local _, gx, gz = PC.arena_wall_snap(Vector3.new((r[1] + r[3]) / 2, y, (r[2] + r[4]) / 2), along)
@@ -215,8 +318,9 @@ local function replaceWalls()
         end
     end
     for box, w in wallSpots do
+        if not alive() or Stadium.knockedOut() then return end
         if not canPlaceWall() then return end
-        if not alive[box] and (wallNext[box] or 0) < os.clock() then
+        if cfg.walls and not aliveWalls[box] and (wallNext[box] or 0) < os.clock() then
             wallNext[box] = os.clock() + 10
             -- the game's own check first (a map wall trimmed against cover cannot be rebuilt full length: "along_cover")
             local can = PC.arena_wall_spot_ok(w.along, w.gx, w.gz) or PC.arena_wall_repair_target(w.along, w.gx, w.gz) ~= nil
@@ -230,6 +334,12 @@ local function replaceWalls()
             end
             local ok, placed, left = pcall(Game.invoke, "request_place_arena_wall", w.along, w.gx, w.gz)
             log("wall", w.along, w.gx, w.gz, ok and (tostring(placed) .. " left " .. tostring(left)) or ("ERROR " .. tostring(placed)))
+            if ok and type(left) == "number" and left <= 0 and not cfg.buyWalls then wallsOut = true log("walls: none left") return end
+            task.wait(0.5)
+        elseif cfg.repairWalls and aliveWalls[box] and (wallNext[box] or 0) < os.clock() and PC.arena_wall_repair_target(w.along, w.gx, w.gz) ~= nil then
+            wallNext[box] = os.clock() + 10
+            local ok, placed, left = pcall(Game.invoke, "request_place_arena_wall", w.along, w.gx, w.gz)
+            log("wall repair", w.along, w.gx, w.gz, ok and (tostring(placed) .. " left " .. tostring(left)) or ("ERROR " .. tostring(placed)))
             if ok and type(left) == "number" and left <= 0 and not cfg.buyWalls then wallsOut = true log("walls: none left") return end
             task.wait(0.5)
         end
@@ -255,7 +365,8 @@ local function autoWalls()
     if funnelBusy or not (a and PC) then return end
     local doors = a:GetAttribute("_open_doors")
     if doors == funnelDoors then return end
-    local left = wallStock()
+    local reserve = math.max(0, tonumber(cfg.wallReserve) or 0)
+    local left = math.max(0, wallStock() - reserve)
     if left <= 0 then funnelDoors = doors return end
     -- Group Survival: every hub planning at once from the same map closed every entry between them (user, 2026-12-14). They take turns in host
     -- order (A-Z), 30 s apart, so each plans around the walls already down.
@@ -307,6 +418,24 @@ local function autoWalls()
         refused = false
         funnelBusy = false
     end)
+end
+
+-- True while initial defenses or funnel walls are still being placed before GameStarted (capped at 8 s so vote_start can never stall).
+function Stadium.preStartBusy()
+    if not Stadium.piloting() then return false end
+    local data = workspace:FindFirstChild("_DATA")
+    if data and ((data:FindFirstChild("GameStarted") and data.GameStarted.Value) or (data:FindFirstChild("GameFinished") and data.GameFinished.Value)) then
+        return false
+    end
+    if os.clock() - matchLoadedAt >= 8 then return false end
+    if defensesBusy or funnelBusy or hasPendingDefenses() then return true end
+    local level = Game.loader().LevelData
+    local a = workspace:FindFirstChild("_arena")
+    if cfg.funnel and level and level._heavens_arena_mode == "survival" and a then
+        local reserve = math.max(0, tonumber(cfg.wallReserve) or 0)
+        if a:GetAttribute("_open_doors") ~= funnelDoors and math.max(0, wallStock() - reserve) > 0 then return true end
+    end
+    return false
 end
 
 -- Auto Hordes (user, 2026-12-14): the game's Yes / Ask / No switch under the health bar is two player settings, _settings.auto_skip_horde and
@@ -598,7 +727,7 @@ task.spawn(function()
     local seen, goneSince, leaving = {}, {}, 0
     while alive() do
         task.wait(5)
-        if Stadium.group() and cfg.on and Stadium.piloting() then
+        if Stadium.group() and cfg.on and inArena() then
             for _, n in groupNames() do
                 if playerNamed(n) then
                     seen[n], goneSince[n] = true, nil
@@ -686,6 +815,13 @@ function Stadium.join()
         local ok, err = pcall(settleSavedBoosts)
         if not ok then log("ERROR saved boosts", err) end
     end
+    if cfg.heal then
+        local okh, healed = pcall(autoHeal)
+        if okh and healed then
+            say("healing with Texture Gum before entering")
+            return true
+        end
+    end
     if os.clock() > busyUntil then
         busyUntil = os.clock() + (Stadium.group() and 2 or survivalJoin() and Game.loader().IsArenaLobby and 10 or 25) -- a teleport takes a few seconds; a refused call is retried after this
         local ok, err = pcall(enter)
@@ -699,6 +835,8 @@ task.spawn(function()
         task.wait(2)
         if Hub.mode == "lobby" and cfg.on then
             -- the label only: src/joiner.lua does the entering
+        elseif cfg.on and inArena() and Stadium.knockedOut() then
+            say("base fell (knocked out): waiting for match to end")
         elseif Stadium.piloting() then
             say("in a Stadium match: Auto Play is on")
         elseif cfg.on and Hub.mode == "match" then
@@ -762,6 +900,8 @@ if T then
 
     local m = T:AddLeftGroupbox("In the Match", "swords")
     m:AddToggle("StadiumDefenses", { Text = "Auto Place Defenses", Tooltip = "Places your Defenses: mines and the Crusader Decoy on the enemy path at each entry, cannons a little behind them facing the enemies.", Default = cfg.defenses, Callback = set("defenses") })
+    m:AddToggle("StadiumCharm", { Text = "Auto Use Active Charm", Tooltip = "Automatically casts equipped active charms (e.g. Clockwork Round) when off cooldown during a Stadium match.", Default = cfg.charm, Callback = set("charm") })
+    m:AddToggle("StadiumHeal", { Text = "Auto Heal (Texture Gum)", Tooltip = "Uses Texture Gum automatically in the lobby (before entering) or before Wave 1 / after a match when your Stadium HP is below max.", Default = cfg.heal, Callback = set("heal") })
     m:AddToggle("StadiumMoves", { Text = "Use Moves", Tooltip = "Moves a unit that reaches much less of the enemy path than it would at the busiest entry (after walls or new doors change the paths).", Default = cfg.moves, Callback = set("moves") })
     m:AddToggle("StadiumBoosts", { Text = "Use Boosts", Tooltip = "At the results screen: on uses your Candy Buckets and Fortune Teacups (up to the game's limit each), off picks Don't Use. One of the two has to be picked before the next floor.", Default = cfg.boosts, Callback = set("boosts") })
     m:AddSlider("StadiumHordeWave", { Text = "Stop Auto Hordes at Wave", Tooltip = "0 = leave the game's Auto Hordes alone. Otherwise Auto Hordes is Yes before this wave and switches to the choice below from it (every run starts on Yes again).", Default = cfg.hordeWave, Min = 0, Max = 100, Rounding = 0, Callback = function(v) set("hordeWave")(v) if hordeThen then hordeThen:SetVisible(v > 0) end end })
@@ -771,6 +911,8 @@ if T then
     local w = T:AddLeftGroupbox("Survival Walls", "brick-wall")
     w:AddToggle("StadiumFunnel", { Text = "Auto Walls (Funnel)", Tooltip = "Survival only: places your walls so the enemies come into the base through as few gaps as possible, on longer paths, and your units group at that gap. Planned again when new doors open.", Default = cfg.funnel, Callback = set("funnel") })
     w:AddToggle("StadiumWalls", { Text = "Replace Broken Walls", Tooltip = "Survival only: puts a wall back where one was destroyed, while you have walls left.", Default = cfg.walls, Callback = set("walls") })
+    w:AddToggle("StadiumRepairWalls", { Text = "Repair Damaged Walls", Tooltip = "Survival only: repairs damaged walls (0 < HP < max) before they break.", Default = cfg.repairWalls, Callback = set("repairWalls") })
+    w:AddSlider("StadiumWallReserve", { Text = "Reserve Walls for Repairs", Tooltip = "Keeps this many free walls in reserve when Auto Walls (Funnel) plans, so you have walls left for repairs or replacements.", Default = cfg.wallReserve, Min = 0, Max = 4, Rounding = 0, Callback = set("wallReserve") })
     w:AddToggle("StadiumBuyWalls", { Text = "Buy Walls to Replace", Tooltip = "When your free walls are used up, Replace Broken Walls buys the next wall with match money (the game's price: 2,500, then 1.5 times more each).", Default = cfg.buyWalls, Callback = function(v) set("buyWalls")(v) if buyMax then buyMax:SetVisible(v) end end })
     buyMax = w:AddSlider("StadiumBuyMax", { Text = "Max Wall Price", Tooltip = "No wall is bought above this price.", Default = cfg.buyMax, Min = 2500, Max = 100000, Rounding = 0, Callback = set("buyMax") })
     buyMax:SetVisible(cfg.buyWalls)
@@ -877,27 +1019,38 @@ end
 task.spawn(function()
     while alive() do
         task.wait(2)
-        local started = workspace:FindFirstChild("_DATA") and workspace._DATA.GameStarted.Value
-        local playing = Stadium.piloting() and started and not workspace._DATA.GameFinished.Value
-        if cfg.defenses and playing then
+        local data = workspace:FindFirstChild("_DATA")
+        local started = data and data.GameStarted.Value
+        local finished = data and data.GameFinished.Value
+        local active = Stadium.piloting() and not finished
+        local playing = active and started
+        if cfg.heal and cfg.on and inArena() and (not started or finished) then
+            local ok, err = pcall(autoHeal)
+            if not ok then log("ERROR heal", err) end
+        end
+        if cfg.defenses and active then
             local ok, err = xpcall(placeDefenses, debug.traceback)
             if not ok then log("ERROR defenses", err) end
+        end
+        if cfg.charm and playing then
+            local ok, err = xpcall(useActiveCharms, debug.traceback)
+            if not ok then log("ERROR charm", err) end
         end
         local level = Game.loader().LevelData
         local survival = level and level._heavens_arena_mode == "survival"
         -- Before a run starts (also a replay "restarted in place"): forget the last run's walls, or Replace Broken Walls rebuilds them (seen live
         -- 2026-12-14: an old funnel wall took the new run's last free wall).
-        if not started and wasStarted then wallSpots, wallNext, wallsOut, funnelDoors, refusedSpots = {}, {}, false, nil, {} end
+        if not started and wasStarted then wallSpots, wallNext, wallsOut, funnelDoors, refusedSpots, matchLoadedAt = {}, {}, false, nil, {}, os.clock() end
         wasStarted = started
-        if Stadium.piloting() and not workspace._DATA.GameFinished.Value then
+        if active then
             local ok, err = pcall(autoHordes)
             if not ok then log("ERROR auto hordes", err) end
         end
-        if cfg.funnel and survival and Stadium.piloting() and not workspace._DATA.GameFinished.Value then
+        if cfg.funnel and survival and active then
             local ok, err = xpcall(autoWalls, debug.traceback)
             if not ok then log("ERROR funnel", err) end
         end
-        if cfg.walls and playing and survival and not funnelBusy then
+        if (cfg.walls or cfg.repairWalls) and playing and survival and not funnelBusy then
             local ok, err = xpcall(replaceWalls, debug.traceback)
             if not ok then log("ERROR walls", err) end
         end

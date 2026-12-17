@@ -502,6 +502,12 @@ local UnitCore
 -- in range. shortcut: AIM_R (how far around a candidate an enemy counts) is a guess, her blast radius is not in the client data; measure it, then set it.
 local AIM_R = 10
 local function nukeSpot(u)
+    local arena = workspace:FindFirstChild("_arena")
+    local base = arena and arena:GetAttribute("_base_centre")
+    if typeof(base) == "Vector3" then
+        local floorY = tonumber(arena:GetAttribute("_floor_y")) or base.Y
+        return Vector3.new(base.X, floorY, base.Z)
+    end
     UnitCore = UnitCore or Game.loader().load_core_service(script, "UnitServiceCore")
     local fg = u._stats:FindFirstChild("formation_goal")
     local goal = fg and fg.Value or u:GetPivot()
